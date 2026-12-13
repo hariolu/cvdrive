@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Placeholder launcher icon until CVDrive gets a drawn one. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <path android:fillColor="#FF1E2228" android:pathData="M54,4a50,50 0,1 1,0 100a50,50 0,1 1,0 -100z" />
+    <path android:fillColor="#FFB87848"
+        android:pathData="M48,24h6L46,84h-10zM60,24h6l12,60h-10zM56,30h2v10h-2zM55.5,48h3v12h-3zM55,68h4v16h-4z" />
+</vector>

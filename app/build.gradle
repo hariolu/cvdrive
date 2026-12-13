@@ -1,0 +1,92 @@
+plugins {
+    id 'com.android.application'
+    id 'org.jetbrains.kotlin.android'
+}
+
+// Where the in-app updater will look for new builds, "owner/repo" on github.com.
+def updateRepo = 'hariolu/cvdrive'
+
+// ── Release signing ──────────────────────────────────────────────────────────
+// The same key as CVapp's: one maker, one identity. It never enters the repo.
+// keystore.properties (gitignored) points at it for local builds; CI reads
+// CVAPP_* secrets. Neither present: release builds come out unsigned.
+def keystoreProps = new Properties()
+def keystorePropsFile = rootProject.file('keystore.properties')
+if (keystorePropsFile.exists()) {
+    keystorePropsFile.withInputStream { keystoreProps.load(it) }
+}
+def signingStoreFile = keystoreProps['storeFile'] ?: System.getenv('CVAPP_STORE_FILE')
+def signingStorePass = keystoreProps['storePassword'] ?: System.getenv('CVAPP_STORE_PASSWORD')
+def signingKeyAlias  = keystoreProps['keyAlias'] ?: System.getenv('CVAPP_KEY_ALIAS')
+def signingKeyPass   = keystoreProps['keyPassword'] ?: System.getenv('CVAPP_KEY_PASSWORD')
+def canSignRelease   = signingStoreFile != null && file(signingStoreFile).exists()
+
+android {
+    namespace 'com.cvapp.drive'
+    compileSdk 35
+
+    defaultConfig {
+        applicationId "com.cvapp.drive"
+        // CompanionDeviceManager's presence observing, which wakes the app when the
+        // dongle comes into reach, starts with Android 12.
+        minSdk 31
+        targetSdk 35
+        versionCode 1
+        versionName "0.1"
+        buildConfigField "String", "UPDATE_REPO", "\"${updateRepo}\""
+    }
+
+    buildFeatures {
+        buildConfig true
+    }
+
+    signingConfigs {
+        if (canSignRelease) {
+            release {
+                storeFile     file(signingStoreFile)
+                storePassword signingStorePass
+                keyAlias      signingKeyAlias
+                keyPassword   signingKeyPass
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            if (canSignRelease) {
+                signingConfig signingConfigs.release
+            }
+        }
+    }
+
+    applicationVariants.configureEach { variant ->
+        if (variant.buildType.name == 'release') {
+            variant.outputs.configureEach { output ->
+                output.outputFileName = "cvdrive-${variant.versionName}.apk"
+            }
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    kotlinOptions {
+        jvmTarget = '17'
+    }
+
+    testOptions {
+        unitTests.returnDefaultValues = true
+    }
+}
+
+dependencies {
+    implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1'
+
+    testImplementation 'junit:junit:4.13.2'
+    testImplementation 'org.jetbrains.kotlinx:kotlinx-coroutines-test:1.8.1'
+    // Android's org.json is a stub on the JVM; the tests use the real one.
+    testImplementation 'org.json:json:20240303'
+}
