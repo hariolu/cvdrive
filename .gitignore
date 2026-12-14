@@ -32,3 +32,6 @@ Thumbs.db
 *.sqlite
 *.sqlite-wal
 *.sqlite-shm
+
+# Python
+__pycache__/

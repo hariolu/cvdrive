@@ -31,8 +31,8 @@ android {
         // dongle comes into reach, starts with Android 12.
         minSdk 31
         targetSdk 35
-        versionCode 1
-        versionName "0.1"
+        versionCode 4
+        versionName "0.3.1"
         buildConfigField "String", "UPDATE_REPO", "\"${updateRepo}\""
     }
 

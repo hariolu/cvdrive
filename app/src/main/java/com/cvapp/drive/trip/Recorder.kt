@@ -6,12 +6,13 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
 /*
- * A trip's life, as Blackbox's recorder has it:
+ * A trip's life:
  * - a trip opens only while the dongle is connected and the ECU answers (ignition
  *   or engine): the dongle being in reach says nothing, it is awake with the key off;
  * - it stays open through stops shorter than the hold, so a stop for fuel is one trip;
  * - then it is sealed for the house to take.
- * The speed is the ECU's, never the GPS's; the GPS's position lands in an open trip.
+ * The speed is the ECU's, never the GPS's; the GPS runs only while the ECU answers,
+ * not through the hold (it would draw the walk from the truck into the route).
  */
 
 /** What the notification and the screen show. */
@@ -37,6 +38,9 @@ class Recorder(private val store: TripStore, private val holdSeconds: Double = H
         private const val TAG = "CVDrive"
     }
 
+    /** What the screen shows: latest values, the last ten minutes, every PID, the trip computer. */
+    val live = Live()
+
     private val _state = MutableStateFlow(DriveState())
     val state: StateFlow<DriveState> = _state
 
@@ -57,6 +61,7 @@ class Recorder(private val store: TripStore, private val holdSeconds: Double = H
     override fun value(name: String, value: Double?) {
         if (value == null) return
         val t = now()
+        live.put(name, value, t)
         trip?.addValue(name, value, t) ?: run {
             earlyValues.addLast(Triple(t, name, value))
             while (earlyValues.size > EARLY_KEPT) earlyValues.removeFirst()
@@ -118,6 +123,22 @@ class Recorder(private val store: TripStore, private val holdSeconds: Double = H
         ignition(false)
         engine(false)
         _state.value = _state.value.copy(speedMph = null, rpm = null, readsPerS = null)
+        live.forgetEcu()
+    }
+
+    override fun pid(code: Int, name: String, value: Double?, unit: String, hex: String) {
+        live.pids[code] = PidRow(code, name, value, unit, hex, now())
+    }
+
+    override fun codes(stored: List<String>, pending: List<String>, permanent: List<String>) {
+        live.stored = stored
+        live.pending = pending
+        live.permanent = permanent
+    }
+
+    override fun identity(vin: String, protocol: String) {
+        if (vin.isNotEmpty()) live.vin = vin
+        live.protocol = protocol
     }
 
     override fun dongle(status: String, detail: String, readsPerS: Double?) {
@@ -145,6 +166,7 @@ class Recorder(private val store: TripStore, private val holdSeconds: Double = H
     private fun open(t: Double) {
         val opened = store.openTrip("truck")
         trip = opened
+        live.resetTrip()
         if (pendingMeta.isNotEmpty()) opened.setMeta(pendingMeta)
         // What set it off happened a moment before it existed: a trip starts with its state.
         opened.addEvent("ignition", if (ignitionOn) "on" else "off", t)
@@ -172,4 +194,7 @@ class Recorder(private val store: TripStore, private val holdSeconds: Double = H
     }
 
     val active: Boolean @Synchronized get() = trip != null
+
+    /** A trip is open and the ECU answers: not the hold after the key went off. */
+    val recording: Boolean @Synchronized get() = trip != null && idleSince == null
 }

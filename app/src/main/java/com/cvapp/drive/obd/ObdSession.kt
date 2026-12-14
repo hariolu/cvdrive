@@ -7,9 +7,8 @@ import org.json.JSONObject
 
 /*
  * Keeps one dongle connected and reads everything the truck says it can answer.
- * Ported from Blackbox's sources.py (ObdSource), less what a phone does not need:
- * the screen's focus, and listening to the bus (the Veepeak overflows on it and the
- * PIDs stand still meanwhile).
+ * It does not listen to the bus: the Veepeak overflows on it and the PIDs stand
+ * still meanwhile.
  */
 
 /** Where a session's readings go: the recorder in the app, a list in the tests. */
@@ -22,6 +21,10 @@ interface ObdSink {
     fun engine(running: Boolean)
     fun ecuGone()
     fun dongle(status: String, detail: String = "", readsPerS: Double? = null)
+    /** The latest answer of one PID, decoded or not, for the Engine screen's list. */
+    fun pid(code: Int, name: String, value: Double?, unit: String, hex: String) {}
+    fun codes(stored: List<String>, pending: List<String>, permanent: List<String>) {}
+    fun identity(vin: String, protocol: String) {}
 }
 
 /** What a run learns about the truck and the dongle, kept for the next run. */
@@ -105,6 +108,7 @@ class ObdSession(
             .put("raw_only", JSONArray(readable.filter { Pids.forCode(it).decode == null }.sorted().map { "%02X".format(it) }))
         sink.event("obd-connected", report.toString())
         sink.tripMeta(mapOf("obd_protocol" to elm.protocol, "vin" to memory.vin))
+        sink.identity(memory.vin, elm.protocol)
         sink.dongle("connected", elm.protocol)
         troubleCodes(elm)
         poll(elm, supported)
@@ -120,6 +124,7 @@ class ObdSession(
             if (vin.isNotEmpty()) {
                 memory.vin = vin
                 sink.tripMeta(mapOf("vin" to vin))
+                sink.identity(vin, elm.protocol)
             }
         }
     }
@@ -129,6 +134,7 @@ class ObdSession(
         val pending = elm.pendingCodes()
         val permanent = elm.permanentCodes()
         sink.value("trouble_codes", stored.size.toDouble())
+        sink.codes(stored, pending, permanent)
         if (stored.isNotEmpty() || pending.isNotEmpty() || permanent.isNotEmpty()) {
             sink.event("trouble-codes", JSONObject()
                 .put("stored", JSONArray(stored)).put("pending", JSONArray(pending)).put("permanent", JSONArray(permanent))
@@ -196,6 +202,7 @@ class ObdSession(
                     }
                 }
                 if (pid.runningOnly && !running) value = null // the bytes are kept in raw
+                sink.pid(pid.code, pid.name, value, pid.unit, data.hex())
                 sink.value(pid.name, value)
                 if (pid === voltagePid && value != null) sink.value("battery_voltage", value)
             }

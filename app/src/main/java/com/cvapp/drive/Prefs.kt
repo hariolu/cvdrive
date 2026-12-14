@@ -17,6 +17,15 @@ class Prefs(context: Context) : ObdMemory {
         get() = p.getString("dongle_address", null)
         set(v) = p.edit().putString("dongle_address", v).apply()
 
+    /** "ble", or "tcp" for a Wi-Fi dongle or the test truck: then [tcpAddress] is the dongle. */
+    var dongleKind: String
+        get() = p.getString("dongle_kind", "ble") ?: "ble"
+        set(v) = p.edit().putString("dongle_kind", v).apply()
+
+    var tcpAddress: String
+        get() = p.getString("tcp_address", "") ?: ""
+        set(v) = p.edit().putString("tcp_address", v.trim()).apply()
+
     var dongleName: String
         get() = p.getString("dongle_name", "") ?: ""
         set(v) = p.edit().putString("dongle_name", v).apply()

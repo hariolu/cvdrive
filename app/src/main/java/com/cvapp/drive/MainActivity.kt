@@ -3,6 +3,7 @@ package com.cvapp.drive
 import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Activity
+import android.bluetooth.le.ScanResult
 import android.companion.AssociationInfo
 import android.companion.AssociationRequest
 import android.companion.BluetoothLeDeviceFilter
@@ -10,8 +11,6 @@ import android.companion.CompanionDeviceManager
 import android.content.Intent
 import android.content.IntentSender
 import android.content.pm.PackageManager
-import android.graphics.Color
-import android.graphics.Typeface
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -19,166 +18,269 @@ import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
 import android.provider.Settings
-import android.bluetooth.le.ScanResult
-import android.text.InputType
 import android.view.Gravity
 import android.view.View
-import android.widget.Button
-import android.widget.EditText
+import android.view.ViewGroup
+import android.view.WindowInsets
+import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
-import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
-import com.cvapp.drive.house.House
-import com.cvapp.drive.house.SyncJob
-import com.cvapp.drive.trip.OPEN
-import com.cvapp.drive.trip.SEALED
-import com.cvapp.drive.trip.SYNCED
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
+import com.cvapp.drive.house.Pairing
+import com.cvapp.drive.ui.BackdropView
+import com.cvapp.drive.ui.Bubble
+import com.cvapp.drive.ui.EnginePage
+import com.cvapp.drive.ui.Host
+import com.cvapp.drive.ui.LivePage
+import com.cvapp.drive.ui.Look
+import com.cvapp.drive.ui.Page
+import com.cvapp.drive.ui.SettingsPage
+import com.cvapp.drive.ui.TripsPage
+import com.cvapp.drive.ui.Ui
 import java.util.concurrent.Executor
+import java.util.regex.Pattern
 import kotlin.concurrent.thread
 
 /*
- * The one screen: what CVDrive is doing, the dongle, the house, the trips.
- * Nothing here is needed while driving; the notification says what matters.
+ * The app's one window: the person's backdrop, a page, and the bar of four tabs
+ * at the bottom, as CVapp's screens sit on the house's look. Nothing here is
+ * needed while driving: recording runs in DriveService and the notification
+ * says what matters.
  */
-class MainActivity : Activity() {
-    private val ui = Handler(Looper.getMainLooper())
-    private lateinit var status: TextView
-    private lateinit var dongle: TextView
-    private lateinit var permissions: TextView
-    private lateinit var house: TextView
-    private lateinit var trips: LinearLayout
-    private lateinit var houseUrl: EditText
-    private lateinit var houseCode: EditText
-    private val refresh = object : Runnable {
+class MainActivity : Activity(), Host {
+    override val activity: Activity get() = this
+    override lateinit var ui: Ui
+    private val handler = Handler(Looper.getMainLooper())
+    private lateinit var root: FrameLayout
+    private lateinit var backdrop: BackdropView
+    private lateinit var content: FrameLayout
+    private lateinit var nav: LinearLayout
+    private val tabs = listOf(
+        Triple("Drive", R.drawable.ic_mdi_speedometer) { h: Host -> LivePage(h) },
+        Triple("Trips", R.drawable.ic_mdi_map_marker_path) { h: Host -> TripsPage(h) },
+        Triple("Engine", R.drawable.ic_mdi_engine_outline) { h: Host -> EnginePage(h) },
+        Triple("Settings", R.drawable.ic_mdi_cog_outline) { h: Host -> SettingsPage(h) },
+    )
+    private var tab = 0
+    private val stack = mutableListOf<Page>()
+    private val pageViews = mutableMapOf<Page, View>()
+    private val tickers = mutableListOf<() -> Unit>()
+    private var ticks = 0L
+    private var bottomInset = 0
+    private val tick = object : Runnable {
         override fun run() {
-            render()
-            ui.postDelayed(this, 1000)
+            stack.lastOrNull()?.tick(ticks)
+            tickers.toList().forEach { it() }
+            ticks++
+            handler.postDelayed(this, TICK_MS)
         }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val page = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(20), dp(28), dp(20), dp(28))
+        Look.load(this)
+        ui = Ui(this)
+        window.setDecorFitsSystemWindows(false)
+        window.isNavigationBarContrastEnforced = false
+        root = FrameLayout(this).apply { tag = "bg" }
+        backdrop = BackdropView(this)
+        root.addView(backdrop, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        content = FrameLayout(this)
+        root.addView(content, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        nav = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            tag = "popup"
+            setPadding(ui.dp(8), ui.dp(6), ui.dp(8), ui.dp(6))
+            elevation = ui.dp(6).toFloat()
         }
-        page.addView(title("CVDrive", 26f))
-        status = text(page)
+        root.addView(nav, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+            Gravity.BOTTOM).apply { setMargins(ui.dp(12), 0, ui.dp(12), ui.dp(12)) })
+        root.setOnApplyWindowInsetsListener { _, insets ->
+            val bars = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
+            val ime = insets.getInsets(WindowInsets.Type.ime())
+            bottomInset = bars.bottom
+            content.setPadding(0, bars.top, 0, maxOf(ime.bottom, bars.bottom + ui.dp(84)))
+            (nav.layoutParams as FrameLayout.LayoutParams).bottomMargin = bars.bottom + ui.dp(12)
+            nav.visibility = if (ime.bottom > 0) View.GONE else View.VISIBLE
+            nav.requestLayout()
+            insets
+        }
+        setContentView(root)
+        buildNav()
+        open(savedInstanceState?.getInt("tab") ?: 0)
+        Bubble.paint(root, Look.current)
+        if (savedInstanceState == null) pairFrom(intent)
+    }
 
-        page.addView(title("Permissions"))
-        permissions = text(page)
-        page.addView(button("Allow") { askPermissions() })
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        pairFrom(intent)
+    }
 
-        page.addView(title("Dongle"))
-        dongle = text(page)
-        page.addView(row(
-            button("Pair the dongle") { pairDongle() },
-            button("Start now") { DriveService.send(this, DriveService.ACTION_START) },
-            button("Stop") { DriveService.send(this, DriveService.ACTION_STOP) },
-        ))
+    // A pairing link from CV Panel: cvdrive://pair?house=…&code=…. Any web page could open
+    // one, so the app asks first, showing where trips would go, and takes only a house on
+    // the home network.
+    private fun pairFrom(intent: Intent?) {
+        val link = Pairing.parse(intent?.data) ?: return
+        intent?.data = null
+        if (!Pairing.onHomeNetwork(link.house)) {
+            toast("Not a house on the home network: ${link.house}")
+            return
+        }
+        open(tabs.lastIndex)
+        var sheet: android.app.Dialog? = null
+        sheet = ui.sheet(this, "Connect to the house?") { column ->
+            column.addView(ui.text(15f, "text", ui.regular,
+                "Trips from this phone will go to the house at\n${link.house}"), ui.gap(8))
+            column.addView(ui.text(13f, "muted", ui.regular,
+                if (drive.prefs.houseKey.isEmpty()) "Only on the home network, never through the internet."
+                else "It replaces ${drive.prefs.houseName.ifEmpty { drive.prefs.houseUrl }}."), ui.gap(8))
+            column.addView(ui.grid(listOf(
+                ui.sub("Not now") { sheet?.dismiss() },
+                ui.sub("Connect", on = true) {
+                    sheet?.dismiss()
+                    toast("Connecting…")
+                    thread {
+                        val res = runCatching { Pairing.claim(this, link.house, link.code) }
+                        runOnUiThread {
+                            toast(res.fold({ "Connected to $it" }, { "Could not connect: ${it.message}" }))
+                            if (res.isSuccess) setLook(Look.current)
+                        }
+                    }
+                },
+            ), columns = 2, gap = 8), ui.gap(16))
+        }
+    }
 
-        page.addView(title("House"))
-        house = text(page)
-        houseUrl = field("House address on the home network (http://…)", InputType.TYPE_TEXT_VARIATION_URI)
-        houseUrl.setText(drive.prefs.houseUrl)
-        page.addView(houseUrl)
-        houseCode = field("Code from CV Panel → Car Trips", InputType.TYPE_CLASS_NUMBER)
-        page.addView(houseCode)
-        page.addView(row(button("Connect") { claim() }, button("Send now") { syncNow() }))
-
-        page.addView(title("Trips"))
-        trips = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        page.addView(trips)
-
-        setContentView(ScrollView(this).apply { addView(page); setBackgroundColor(Color.rgb(18, 20, 24)) })
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putInt("tab", tab)
     }
 
     override fun onResume() {
         super.onResume()
-        ui.post(refresh)
+        handler.post(tick)
     }
 
     override fun onPause() {
-        ui.removeCallbacks(refresh)
+        handler.removeCallbacks(tick)
         super.onPause()
     }
 
-    private fun render() {
-        val s = drive.recorder.state.value
-        status.text = buildString {
-            append(when {
-                s.tripId != null && s.holding -> "Engine off — the trip stays open for 10 minutes"
-                s.tripId != null -> "Recording ${s.tripId}"
-                s.dongle == "no-ecu" -> "Dongle connected, waiting for the ignition"
-                s.dongle == "connecting" -> "Connecting to the dongle"
-                s.dongle == "connected" -> "The ECU answers"
-                s.dongle == "error" -> "Dongle: ${s.detail}"
-                else -> "Waiting for the dongle"
+    // Pages.
+
+    private fun buildNav() {
+        nav.removeAllViews()
+        tabs.forEachIndexed { i, (name, icon, _) ->
+            val on = i == tab
+            val item = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER_HORIZONTAL
+                setPadding(0, ui.dp(4), 0, ui.dp(4))
+                isClickable = true
+                foreground = ui.ripple()
+                setOnClickListener { open(i) }
+                contentDescription = name
+            }
+            item.addView(ImageView(this).apply {
+                setImageResource(icon)
+                tag = if (on) "icon-on" else "muted"
+                setPadding(ui.dp(16), ui.dp(4), ui.dp(16), ui.dp(4))
+            }, LinearLayout.LayoutParams(ui.dp(58), ui.dp(32)))
+            item.addView(TextView(this).apply {
+                text = name
+                textSize = 12f
+                typeface = if (on) ui.semibold else ui.medium
+                tag = if (on) "text" else "muted"
+                gravity = Gravity.CENTER
+            }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                topMargin = ui.dp(4)
             })
-            s.speedMph?.let { append("\nSpeed %.0f mph".format(it)) }
-            s.rpm?.let { append(" · %.0f rpm".format(it)) }
-            s.batteryV?.let { append("\nBattery %.2f V".format(it)) }
-            s.readsPerS?.let { append(" · %.1f reads/s".format(it)) }
-            if (s.tripId != null) append(if (s.gpsFix) "\nGPS: fix" else "\nGPS: searching")
+            nav.addView(item, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         }
-        val p = drive.prefs
-        dongle.text = p.dongleAddress?.let { "${p.dongleName.ifEmpty { "Dongle" }} · $it" + (p.vin.takeIf { v -> v.isNotEmpty() }
-            ?.let { v -> "\nVIN …${v.takeLast(6)}" } ?: "") } ?: "Not paired"
-        permissions.text = missing().ifEmpty { listOf("All granted") }.joinToString("\n")
-        house.text = if (p.houseKey.isEmpty()) "Not connected" else
-            "Connected to ${p.houseName.ifEmpty { p.houseUrl }}" + (if (p.lastSync.isNotEmpty()) "\nLast sent ${p.lastSync}" else "")
-        renderTrips()
+        Bubble.paint(nav, Look.current)
     }
 
-    private fun renderTrips() {
-        trips.removeAllViews()
-        val all = drive.store.trips()
-        if (all.isEmpty()) {
-            text(trips).text = "None yet"
+    private fun open(i: Int) {
+        if (i == tab && stack.size == 1) {
+            // A second tap on the tab scrolls its page back to the top.
+            (pageViews[stack[0]] as? android.widget.ScrollView)?.smoothScrollTo(0, 0)
             return
         }
-        val day = SimpleDateFormat("MMM d, HH:mm", Locale.US)
-        for (t in all.take(50)) {
-            val state = t.optString("state")
-            val started = t.optDouble("started", Double.NaN)
-            val line = buildString {
-                append(if (started.isNaN()) t.optString("id") else day.format(Date((started * 1000).toLong())))
-                if (state != OPEN) {
-                    val minutes = (t.optDouble("ended") - started) / 60
-                    append(" · %.1f mi · %.0f min".format(t.optDouble("distance_mi"), minutes))
-                }
-                append(" · ").append(when (state) {
-                    OPEN -> "recording"
-                    SEALED -> "waiting for the house"
-                    SYNCED -> "at the house"
-                    else -> state
-                })
-            }
-            text(trips).text = line
+        tab = i
+        stack.clear()
+        pageViews.clear()
+        stack += tabs[i].third(this)
+        show()
+        buildNav()
+    }
+
+    private fun show() {
+        val page = stack.last()
+        val view = pageViews.getOrPut(page) { page.build().also { Bubble.paint(it, Look.current) } }
+        content.removeAllViews()
+        content.addView(view, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+    }
+
+    override fun push(page: Page) {
+        stack += page
+        show()
+    }
+
+    override fun back() {
+        if (stack.size <= 1) return
+        val gone = stack.removeAt(stack.lastIndex)
+        pageViews.remove(gone)
+        show()
+        stack.last().tick(0)
+    }
+
+    @Deprecated("Back is handled here for every Android this app runs on")
+    override fun onBackPressed() {
+        if (stack.size > 1) back() else if (tab != 0) open(0) else @Suppress("DEPRECATION") super.onBackPressed()
+    }
+
+    override fun every(tick: () -> Unit): () -> Unit {
+        tickers += tick
+        return { tickers.remove(tick) }
+    }
+
+    override fun setLook(look: Look) {
+        Look.save(this, look)
+        val keep = stack.toList()
+        pageViews.clear()
+        Bubble.paint(root, look)
+        buildNav()
+        stack.clear()
+        // A page is rebuilt in the new colours; the settings page keeps its place.
+        val scroll = (content.getChildAt(0) as? android.widget.ScrollView)?.scrollY ?: 0
+        stack += keep.map { if (it is SettingsPage) SettingsPage(this) else it }
+        show()
+        (content.getChildAt(0) as? android.widget.ScrollView)?.post {
+            (content.getChildAt(0) as? android.widget.ScrollView)?.scrollTo(0, scroll)
         }
     }
+
+    override fun toast(text: String) = Toast.makeText(this, text, Toast.LENGTH_LONG).show()
 
     // Permissions. Location "all the time" has its own page from Android 11 on.
 
-    private fun missing(): List<String> {
-        val out = mutableListOf<String>()
-        if (!granted(Manifest.permission.BLUETOOTH_CONNECT)) out += "Nearby devices (to talk to the dongle)"
-        if (!granted(Manifest.permission.ACCESS_FINE_LOCATION)) out += "Location (the route)"
-        else if (!granted(Manifest.permission.ACCESS_BACKGROUND_LOCATION)) out += "Location all the time (to record with the screen off)"
-        if (Build.VERSION.SDK_INT >= 33 && !granted(Manifest.permission.POST_NOTIFICATIONS)) out += "Notifications"
-        val power = getSystemService(PowerManager::class.java)
-        if (!power.isIgnoringBatteryOptimizations(packageName)) out += "Battery: unrestricted"
+    override fun permissions(): List<Pair<String, Boolean>> {
+        val out = mutableListOf(
+            "Nearby devices, to talk to the dongle" to granted(Manifest.permission.BLUETOOTH_CONNECT),
+            "Location, for the route" to granted(Manifest.permission.ACCESS_FINE_LOCATION),
+            "Location all the time, to record with the screen off" to granted(Manifest.permission.ACCESS_BACKGROUND_LOCATION),
+        )
+        if (Build.VERSION.SDK_INT >= 33) out += "Notifications, for what is being recorded" to granted(Manifest.permission.POST_NOTIFICATIONS)
+        out += "Battery unrestricted, so Android never stops a recording" to getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(packageName)
         return out
     }
 
     private fun granted(permission: String) = checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED
 
     @SuppressLint("BatteryLife") // a companion app that records drives is what this exemption is for
-    private fun askPermissions() {
+    override fun askPermissions() {
         val first = mutableListOf(Manifest.permission.BLUETOOTH_CONNECT, Manifest.permission.ACCESS_FINE_LOCATION,
             Manifest.permission.ACCESS_COARSE_LOCATION)
         if (Build.VERSION.SDK_INT >= 33) first += Manifest.permission.POST_NOTIFICATIONS
@@ -192,12 +294,15 @@ class MainActivity : Activity() {
         }
     }
 
-    // The dongle: Android's own pairing sheet lists the Bluetooth LE devices in reach.
+    // The dongle: Android's own pairing sheet lists the Bluetooth LE devices in reach,
+    // by default only those named as OBD dongles are (the Veepeak calls itself VEEPEAK).
 
-    private fun pairDongle() {
+    override fun pair(everything: Boolean) {
         val cdm = getSystemService(CompanionDeviceManager::class.java)
+        val filter = BluetoothLeDeviceFilter.Builder()
+        if (!everything) filter.setNamePattern(DONGLE_NAMES)
         val request = AssociationRequest.Builder()
-            .addDeviceFilter(BluetoothLeDeviceFilter.Builder().build())
+            .addDeviceFilter(filter.build())
             .setSingleDevice(false)
             .build()
         val callback = object : CompanionDeviceManager.Callback() {
@@ -235,92 +340,22 @@ class MainActivity : Activity() {
             prefs.dongleAddress = scan.device.address.uppercase()
             prefs.dongleName = scan.scanRecord?.deviceName ?: ""
         }
+        prefs.dongleKind = "ble"
         prefs.protocol = null // another dongle may be on another vehicle
         prefs.dongleAddress?.let {
             @Suppress("DEPRECATION")
             cdm.startObservingDevicePresence(it)
         }
-        toast("Paired. CVDrive wakes when the dongle is in reach.")
-        render()
+        toast("Paired with ${prefs.dongleName.ifEmpty { "the dongle" }}. Connecting.")
+        // Connect at once: the dongle is in reach, it was just picked from the list.
+        DriveService.send(this, DriveService.ACTION_START)
     }
-
-    // The house.
-
-    private fun claim() {
-        val url = houseUrl.text.toString().trim().trimEnd('/')
-        val code = houseCode.text.toString().trim()
-        if (!url.startsWith("http") || code.isEmpty()) {
-            toast("Type the house address and the code")
-            return
-        }
-        thread {
-            try {
-                val reply = House(url).claim(code, "${Build.MANUFACTURER} ${Build.MODEL}")
-                val prefs = drive.prefs
-                prefs.houseUrl = url
-                prefs.houseKey = reply.getString("key")
-                prefs.houseName = reply.optString("house")
-                runOnUiThread {
-                    houseCode.setText("")
-                    toast("Connected to ${prefs.houseName.ifEmpty { url }}")
-                    render()
-                }
-                SyncJob.schedule(this)
-            } catch (e: Exception) {
-                runOnUiThread { toast("Could not connect: ${e.message}") }
-            }
-        }
-    }
-
-    private fun syncNow() {
-        thread {
-            val left = try { SyncJob.syncAll(this) } catch (e: Exception) { true }
-            runOnUiThread { toast(if (left) "Not everything was sent: is the phone at home?" else "Sent"); render() }
-        }
-    }
-
-    // Plain views, built in code: one screen does not need a layout system.
-
-    private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
-
-    private fun title(t: String, size: Float = 18f) = TextView(this).apply {
-        text = t
-        textSize = size
-        setTypeface(typeface, Typeface.BOLD)
-        setTextColor(Color.WHITE)
-        setPadding(0, dp(18), 0, dp(6))
-    }
-
-    private fun text(parent: LinearLayout) = TextView(this).apply {
-        textSize = 15f
-        setTextColor(Color.rgb(200, 204, 212))
-        setPadding(0, dp(2), 0, dp(2))
-        parent.addView(this)
-    }
-
-    private fun field(hint: String, type: Int) = EditText(this).apply {
-        this.hint = hint
-        inputType = InputType.TYPE_CLASS_TEXT or type
-        if (type == InputType.TYPE_CLASS_NUMBER) inputType = type
-        setTextColor(Color.WHITE)
-        setHintTextColor(Color.rgb(120, 124, 132))
-    }
-
-    private fun button(label: String, onTap: () -> Unit) = Button(this).apply {
-        text = label
-        isAllCaps = false
-        setOnClickListener { onTap() }
-    }
-
-    private fun row(vararg views: View) = LinearLayout(this).apply {
-        orientation = LinearLayout.HORIZONTAL
-        gravity = Gravity.START
-        views.forEach { addView(it, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)) }
-    }
-
-    private fun toast(t: String) = Toast.makeText(this, t, Toast.LENGTH_LONG).show()
 
     companion object {
         private const val PAIR = 11
+        private const val TICK_MS = 250L
+        /** Names OBD dongles advertise: Veepeak's VEEPEAK, and the usual others. */
+        private val DONGLE_NAMES: Pattern =
+            Pattern.compile("(?i).*(veepeak|obd|elm|v-?link|vgate|icar|kiwi|lelink|carista|konnwei|scan|ios-vlink).*")
     }
 }

@@ -24,6 +24,8 @@ class DriveApp : Application() {
         // A new process has no trip open: whatever is open was left by a killed one.
         store.recover()
         store.prune()
+        // Trips summed up by 0.3 and older counted the hold's GPS and voltage as the trip.
+        Thread { store.upgrade() }.start()
         recorder = Recorder(store)
         recorder.onSealed = { SyncJob.schedule(this) }
 

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- mdi-speedometer-medium, Material Design Icons 7.4.47 (Pictogrammers, Apache 2.0). design/icons.py -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M 12 1.38 L 9.14 12.06 C 8.8 13.1 9.04 14.29 9.86 15.12 C 11.04 16.29 12.94 16.29 14.11 15.12 C 14.9 14.33 15.16 13.2 14.89 12.21 M 14.6 3.35 L 15.22 5.68 C 18.04 6.92 20 9.73 20 13 C 20 15.21 19.11 17.21 17.66 18.65 H 17.65 C 17.26 19.04 17.26 19.67 17.65 20.06 C 18.04 20.45 18.68 20.45 19.07 20.07 C 20.88 18.26 22 15.76 22 13 C 22 8.38 18.86 4.5 14.6 3.35 M 9.4 3.36 C 5.15 4.5 2 8.4 2 13 C 2 15.76 3.12 18.26 4.93 20.07 C 5.32 20.45 5.95 20.45 6.34 20.06 C 6.73 19.67 6.73 19.04 6.34 18.65 C 4.89 17.2 4 15.21 4 13 C 4 9.65 5.94 6.86 8.79 5.65" />
+</vector>

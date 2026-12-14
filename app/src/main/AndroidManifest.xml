@@ -24,6 +24,9 @@
     <!-- The house, on the home network only. -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- Lets the connected-device service start even before Nearby devices is granted
+         (a Wi-Fi dongle needs no Bluetooth); Android checks for one of a short list. -->
+    <uses-permission android:name="android.permission.CHANGE_NETWORK_STATE" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
     <!-- The house answers on plain http on its own network, as it does for CVapp. -->
@@ -33,16 +36,24 @@
         android:icon="@drawable/ic_launcher"
         android:label="CVDrive"
         android:supportsRtl="true"
-        android:theme="@android:style/Theme.DeviceDefault.NoActionBar"
+        android:theme="@style/Theme.CVDrive"
         android:usesCleartextTraffic="true"
         tools:ignore="UnusedAttribute">
 
         <activity
             android:name=".MainActivity"
-            android:exported="true">
+            android:exported="true"
+            android:launchMode="singleTask">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <!-- CV Panel → Car Trips → Vehicles → Add a phone: the house's address and a code. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="cvdrive" android:host="pair" />
             </intent-filter>
         </activity>
 

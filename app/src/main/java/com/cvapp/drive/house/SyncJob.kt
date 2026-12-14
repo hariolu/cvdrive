@@ -70,7 +70,7 @@ class SyncJob : JobService() {
             for (trip in waiting) {
                 val id = trip.getString("id")
                 val sent = try {
-                    house.upload(id, app.store.dbFile(id), trip.getString("sha256"))
+                    house.upload(id, app.store.dbFile(id), trip.getString("sha256"), hello.optBoolean("gzip"))
                 } catch (e: Exception) {
                     Log.w(TAG, "upload $id: ${e.message}")
                     false

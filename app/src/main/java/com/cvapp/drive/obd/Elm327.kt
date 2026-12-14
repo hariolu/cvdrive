@@ -3,8 +3,8 @@ package com.cvapp.drive.obd
 import kotlinx.coroutines.TimeoutCancellationException
 
 /*
- * Speak ELM327 to an OBD dongle over any [Link]. Ported from Blackbox's elm327.py,
- * which was checked against a real truck (2018 Frontier 4.0 V6, CAN 11/500).
+ * Speak ELM327 to an OBD dongle over any [Link]. Checked against a real truck
+ * (2018 Frontier 4.0 V6, CAN 11/500).
  *
  * Read-only by construction: [Elm327.ask] refuses any OBD mode outside
  * READ_ONLY_MODES (04 clears trouble codes, 08 asks an ECU to run a test, 14 clears

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- mdi-sine-wave, Material Design Icons 7.4.47 (Pictogrammers, Apache 2.0). design/icons.py -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M 16.5 21 C 13.5 21 12.31 16.76 11.05 12.28 C 10.14 9.04 9 5 7.5 5 C 4.11 5 4 11.93 4 12 H 2 C 2 11.63 2.06 3 7.5 3 C 10.5 3 11.71 7.25 12.97 11.74 C 13.83 14.8 15 19 16.5 19 C 19.94 19 20.03 12.07 20.03 12 H 22.03 C 22.03 12.37 21.97 21 16.5 21 Z" />
+</vector>

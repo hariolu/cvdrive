@@ -13,6 +13,7 @@ import android.util.Log
 import com.cvapp.drive.obd.BleLink
 import com.cvapp.drive.obd.Elm327
 import com.cvapp.drive.obd.ObdSession
+import com.cvapp.drive.obd.TcpLink
 import com.cvapp.drive.trip.DriveState
 import com.cvapp.drive.trip.Gps
 import kotlinx.coroutines.CancellationException
@@ -77,14 +78,15 @@ class DriveService : Service() {
         val prefs = drive.prefs
         val recorder = drive.recorder
         while (scope.isActive && (present || byHand)) {
-            val address = prefs.dongleAddress
+            val tcp = prefs.dongleKind == "tcp" && prefs.tcpAddress.isNotEmpty()
+            val address = if (tcp) prefs.tcpAddress else prefs.dongleAddress
             if (address == null) {
                 recorder.dongle("error", "No dongle paired", null)
                 return
             }
-            val link = BleLink(this, address)
+            val link = if (tcp) TcpLink(address) else BleLink(this, address)
             try {
-                recorder.dongle("connecting", prefs.dongleName, null)
+                recorder.dongle("connecting", if (tcp) address else prefs.dongleName, null)
                 link.open()
                 linkUp = true
                 val elm = Elm327(link, onRaw = recorder::raw)
@@ -110,7 +112,8 @@ class DriveService : Service() {
             recorder.step()
             recorder.flush()
             val active = recorder.active
-            launch(Dispatchers.Main) { if (active) gps.start() else gps.stop() }
+            val recording = recorder.recording
+            launch(Dispatchers.Main) { if (recording) gps.start() else gps.stop() }
             val state = recorder.state.value
             val line = text(state)
             if (line != shown) goForeground(line)

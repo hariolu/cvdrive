@@ -4,7 +4,7 @@ import org.json.JSONObject
 
 /**
  * A dongle on a real truck: it answers with the bytes the truck sent on
- * 2026-11-03 (tests/truck_2018.json, VIN serial masked), as Blackbox's RealTruck does.
+ * 2026-11-03 (tests/truck_2018.json, VIN serial masked).
  * One ECU, no answer to anything it did not send.
  */
 class FakeTruck : BufferedLink() {

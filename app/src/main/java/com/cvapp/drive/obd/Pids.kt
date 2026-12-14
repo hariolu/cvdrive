@@ -3,7 +3,7 @@ package com.cvapp.drive.obd
 import kotlin.math.roundToLong
 
 /*
- * The mode 01 PID table, ported from Blackbox's elm327.py.
+ * The mode 01 PID table.
  *
  * It names every PID the J1979 standard defines, whether a given truck answers it
  * or not. Which ones a truck answers is learnt by asking (Elm327.supportedPids),

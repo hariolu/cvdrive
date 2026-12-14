@@ -38,4 +38,3 @@ Release builds are signed with the same key as CVapp. The key never enters this 
 - `house/`: pairing with the house and the upload job.
 - `DriveService`, `DongleWatch`, `MainActivity`: the foreground service, the companion-device wake-up and the one screen.
 
-The trip format is the same one used by Blackbox, the earlier in-truck recorder.
