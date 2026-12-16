@@ -47,7 +47,7 @@ import android.widget.TextView
  *   spinner, bar, check          a spinner, a progress bar, a check box
  *   bg        the person's background colour
  *
- * A BubbleSwitch and a BackdropView take the whole look. Sizes live in the
+ * A BubbleSwitch takes the whole look. Sizes live in the
  * layouts and styles.xml; only colour is applied here, so a new look is put on a
  * screen by painting it again.
  */
@@ -117,7 +117,6 @@ object Bubble {
             }
         }
         if (view is BubbleSwitch) view.look = look
-        if (view is BackdropView) view.setLook(look)
         if (view is ChartView) view.look = look
         if (view is RouteView) view.look = look
         if (view is ViewGroup) for (i in 0 until view.childCount) paint(view.getChildAt(i), look)

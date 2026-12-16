@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.Context
 import android.text.format.DateFormat
 import android.view.View
+import com.cvapp.drive.update.Updates
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
@@ -23,6 +24,7 @@ interface Host {
     fun askPermissions()
     fun permissions(): List<Pair<String, Boolean>>
     fun setLook(look: Look)
+    val updates: Updates
     /** Runs [tick] with the screen's own ticks (4 a second) until the returned function is called. */
     fun every(tick: () -> Unit): () -> Unit
 }
@@ -35,6 +37,9 @@ abstract class Page(val host: Host) {
 
     /** Four times a second while the page is on screen; [n] counts the ticks. */
     open fun tick(n: Long) {}
+
+    /** The page is closed for good, or about to be built again: let go of what it holds. */
+    open fun gone() {}
 }
 
 object Fmt {
@@ -42,6 +47,8 @@ object Fmt {
 
     fun clock(context: Context, t: Double): String =
         SimpleDateFormat(if (DateFormat.is24HourFormat(context)) "HH:mm" else "h:mm a", locale).format(Date((t * 1000).toLong()))
+    fun seconds(context: Context, t: Double): String =
+        SimpleDateFormat(if (DateFormat.is24HourFormat(context)) "HH:mm:ss" else "h:mm:ss a", locale).format(Date((t * 1000).toLong()))
 
     fun day(t: Double): String {
         val then = Calendar.getInstance().apply { timeInMillis = (t * 1000).toLong() }
@@ -69,6 +76,9 @@ object Fmt {
         n < 1024 * 1024 -> "%.0f KB".format(n / 1024.0)
         else -> "%.1f MB".format(n / 1048576.0)
     }
+
+    /** A map's size: whole megabytes past ten. */
+    fun megabytes(n: Long): String = (n / 1048576.0).let { if (it < 10) "%.1f MB".format(it) else "%.0f MB".format(it) }
 
     fun count(n: Long): String = "%,d".format(locale, n)
 }

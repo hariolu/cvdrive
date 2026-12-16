@@ -2,6 +2,7 @@ package com.cvapp.drive
 
 import android.content.Context
 import com.cvapp.drive.obd.ObdMemory
+import com.cvapp.drive.update.Release
 
 /**
  * Everything CVDrive keeps between runs, in its private preferences.
@@ -59,4 +60,30 @@ class Prefs(context: Context) : ObdMemory {
     var lastSync: String
         get() = p.getString("last_sync", "") ?: ""
         set(v) = p.edit().putString("last_sync", v).apply()
+
+    // Updates (update/).
+
+    var lastUpdateCheck: Long
+        get() = p.getLong("update_checked", 0)
+        set(v) = p.edit().putLong("update_checked", v).apply()
+
+    /** A release found and not installed yet. */
+    var pendingUpdate: Release?
+        get() {
+            val version = p.getString("update_version", null) ?: return null
+            return Release(version, p.getString("update_notes", "") ?: "", p.getString("update_url", null) ?: return null,
+                p.getString("update_name", null) ?: return null, p.getLong("update_size", 0))
+        }
+        set(v) = p.edit().putString("update_version", v?.versionName).putString("update_notes", v?.notes)
+            .putString("update_url", v?.apkUrl).putString("update_name", v?.apkName).putLong("update_size", v?.sizeBytes ?: 0).apply()
+
+    /** The driver is in Android's settings, allowing this app to install its updates. */
+    var updateWaitsForPermission: Boolean
+        get() = p.getBoolean("update_permission", false)
+        set(v) = p.edit().putBoolean("update_permission", v).apply()
+
+    /** The dongle was held when the update went to the installer; written at once, the process is about to end. */
+    var heldAtUpdate: Boolean
+        get() = p.getBoolean("update_held", false)
+        set(v) { p.edit().putBoolean("update_held", v).commit() }
 }

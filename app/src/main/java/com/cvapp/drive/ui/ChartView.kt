@@ -10,9 +10,6 @@ import android.graphics.Typeface
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
@@ -62,7 +59,6 @@ class ChartView(context: Context, private val face: Typeface) : View(context) {
     private val mark = Paint(Paint.ANTI_ALIAS_FLAG)
     private val path = Path()
     private val area = Path()
-    private val clock = SimpleDateFormat("HH:mm:ss", Locale.US)
     private val slop = ViewConfiguration.get(context).scaledTouchSlop
     private var downX = 0f
     private var dragging = false
@@ -100,28 +96,28 @@ class ChartView(context: Context, private val face: Typeface) : View(context) {
             canvas.drawText("No readings", (left + right) / 2, (top + bottom) / 2, label)
             return
         }
-        if (fromZero && lo >= 0) lo = 0.0
-        if (hi - lo < 1e-6) { hi += 1; lo -= if (fromZero && lo >= 0) 0.0 else 1.0 }
-        val pad = (hi - lo) * 0.08
-        hi += pad
-        if (!(fromZero && lo == 0.0)) lo -= pad
+        val scale = Scale.of(lo, hi, fromZero, Math.pow(10.0, -decimals.toDouble()))
+        lo = scale.lo
+        hi = scale.hi
         fun x(time: Double) = (left + (time - t0) / (t1 - t0) * (right - left)).toFloat()
         fun y(value: Double) = (bottom - (value - lo) / (hi - lo) * (bottom - top)).toFloat()
 
         label.textAlign = Paint.Align.RIGHT
-        for (k in 0..2) {
-            val value = lo + (hi - lo) * k / 2
+        for (value in scale.marks) {
             val yy = y(value)
             canvas.drawLine(left, yy, right, yy, grid)
-            canvas.drawText("%.${if (hi - lo < 10) max(decimals, 1) else 0}f".format(value), left - 6 * density, yy + 4 * density, label)
+            canvas.drawText("%.${scale.decimals}f".format(value + 0.0), left - 6 * density, yy + 4 * density, label)
         }
         label.textAlign = Paint.Align.LEFT
-        canvas.drawText(clock.format(Date((t0 * 1000).toLong())), left, height - 4 * density, label)
+        fun ends(t: Double) = if (t1 - t0 > 600) Fmt.clock(context, t) else Fmt.seconds(context, t)
+        canvas.drawText(ends(t0), left, height - 4 * density, label)
         label.textAlign = Paint.Align.RIGHT
-        canvas.drawText(clock.format(Date((t1 * 1000).toLong())), right, height - 4 * density, label)
+        canvas.drawText(ends(t1), right, height - 4 * density, label)
 
-        // The line: each pixel column's low and high, in time order.
+        // The line: each pixel column's low and high, in time order. Every stretch between
+        // gaps is shaded down to the axis by itself.
         path.reset()
+        area.reset()
         var started = false
         var col = -1
         var cLo = 0.0
@@ -133,10 +129,22 @@ class ChartView(context: Context, private val face: Typeface) : View(context) {
         fun flush() {
             if (col < 0) return
             val xx = left + col
-            if (!started) { path.moveTo(xx, y(cLo)); firstX = xx; started = true } else path.lineTo(xx, y(cLo))
-            if (cHi != cLo) path.lineTo(xx, y(cHi))
+            if (!started) {
+                path.moveTo(xx, y(cLo)); area.moveTo(xx, bottom)
+                firstX = xx; started = true
+            } else path.lineTo(xx, y(cLo))
+            area.lineTo(xx, y(cLo))
+            if (cHi != cLo) { path.lineTo(xx, y(cHi)); area.lineTo(xx, y(cHi)) }
             path.lineTo(xx, y(cLast))
+            area.lineTo(xx, y(cLast))
             lastX = xx
+        }
+        fun close() {
+            if (!started) return
+            area.lineTo(lastX, bottom)
+            area.lineTo(firstX, bottom)
+            area.close()
+            started = false
         }
         for (i in t.indices) {
             if (t[i] < t0 || t[i] > t1) continue
@@ -144,9 +152,7 @@ class ChartView(context: Context, private val face: Typeface) : View(context) {
             if (c != col) {
                 flush()
                 // A gap of over half a minute is a gap: the line breaks.
-                if (!prevT.isNaN() && t[i] - prevT > 30 && started) {
-                    path.moveTo(left + c, y(v[i]))
-                }
+                if (!prevT.isNaN() && t[i] - prevT > 30) close()
                 col = c; cLo = v[i]; cHi = v[i]
             } else {
                 cLo = min(cLo, v[i]); cHi = max(cHi, v[i])
@@ -155,11 +161,7 @@ class ChartView(context: Context, private val face: Typeface) : View(context) {
             prevT = t[i]
         }
         flush()
-        area.reset()
-        area.addPath(path)
-        area.lineTo(lastX, bottom)
-        area.lineTo(firstX, bottom)
-        area.close()
+        close()
         val shade = Triple(top, bottom, look.accent)
         if (shade != shaded) {
             shaded = shade
@@ -184,7 +186,7 @@ class ChartView(context: Context, private val face: Typeface) : View(context) {
         canvas.drawCircle(cx, y(value), 4f * density, mark)
         label.color = look.text
         label.textAlign = if (cx > (left + right) / 2) Paint.Align.RIGHT else Paint.Align.LEFT
-        val words = "%.${decimals}f".format(value) + (if (unit.isEmpty()) "" else " $unit") + "  " + clock.format(Date((at * 1000).toLong()))
+        val words = "%.${decimals}f".format(value) + (if (unit.isEmpty()) "" else " $unit") + "  " + Fmt.seconds(context, at)
         canvas.drawText(words, cx + (if (label.textAlign == Paint.Align.RIGHT) -8 else 8) * density, top - 2 * density, label)
     }
 

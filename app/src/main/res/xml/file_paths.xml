@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- What the FileProvider may hand out: the downloaded update and nothing else.
+     The trips lie next to it and stay the app's own. -->
+<paths>
+    <files-path name="updates" path="updates/" />
+</paths>

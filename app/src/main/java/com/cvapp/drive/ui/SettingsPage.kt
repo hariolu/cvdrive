@@ -19,12 +19,14 @@ import com.cvapp.drive.house.SyncJob
 import com.cvapp.drive.trip.OPEN
 import kotlin.concurrent.thread
 
-/* The dongle, what Android must allow, the look, the house. */
+/* The dongle, what Android must allow, the look, the house, the maps. */
 class SettingsPage(host: Host) : Page(host) {
+    private val maps = MapsCard(this)
     private lateinit var dongle: TextView
     private lateinit var dongleLine: TextView
     private lateinit var permissions: LinearLayout
     private lateinit var house: TextView
+    private lateinit var update: TextView
     private var shownPermissions = ""
 
     override fun build(): View {
@@ -69,6 +71,14 @@ class SettingsPage(host: Host) : Page(host) {
         column.addView(ui.section("House", R.drawable.ic_mdi_home_assistant))
         column.addView(houseCard(), ui.gap(6))
 
+        // The maps under the trips' routes.
+        column.addView(ui.section("Maps", R.drawable.ic_mdi_map_outline))
+        column.addView(maps.build(), ui.gap(6))
+
+        // The app itself, from GitHub Releases.
+        column.addView(ui.section("Updates", R.drawable.ic_mdi_refresh))
+        column.addView(updateCard(), ui.gap(6))
+
         if (BuildConfig.DEBUG) {
             column.addView(ui.section("Test bench", R.drawable.ic_mdi_car_info))
             column.addView(benchCard(), ui.gap(6))
@@ -83,6 +93,7 @@ class SettingsPage(host: Host) : Page(host) {
 
     override fun tick(n: Long) {
         if (n % 4 != 0L) return
+        maps.tick()
         val prefs = context.drive.prefs
         if (prefs.dongleKind == "tcp") {
             dongle.text = "Test dongle"
@@ -95,6 +106,8 @@ class SettingsPage(host: Host) : Page(host) {
         }
         house.text = if (prefs.houseKey.isEmpty()) "Not connected. Trips wait on the phone." else
             "Connected to ${prefs.houseName.ifEmpty { prefs.houseUrl }}" + (if (prefs.lastSync.isNotEmpty()) "\nLast sent ${prefs.lastSync}" else "")
+        update.text = if (host.updates.checking) "Checking…" else
+            host.updates.pending()?.let { "${it.versionName} is available" } ?: "Looks for a new version a few times a day"
         val list = host.permissions()
         val key = list.joinToString { it.first + it.second }
         if (key != shownPermissions) {
@@ -119,7 +132,7 @@ class SettingsPage(host: Host) : Page(host) {
             val box = ui.vertical().apply {
                 gravity = Gravity.CENTER_HORIZONTAL
                 isClickable = true
-                setOnClickListener { host.setLook(Look.of(f.id, look.shade.id, look.style, look.animate)) }
+                setOnClickListener { host.setLook(Look.of(f.id, look.shade.id)) }
             }
             val colour = Look.of(f.id, look.shade.id).accent
             val dot = FrameLayout(context).apply {
@@ -138,19 +151,8 @@ class SettingsPage(host: Host) : Page(host) {
         card.addView(ui.grid(swatches, columns = 5, gap = 6), ui.gap(8))
         card.addView(ui.text(13f, "muted", ui.medium, "Shade"), ui.gap(14))
         card.addView(ui.grid(Look.SHADES.map { s ->
-            ui.sub(s.name, on = s.id == look.shade.id) { host.setLook(Look.of(look.family.id, s.id, look.style, look.animate)) }
+            ui.sub(s.name, on = s.id == look.shade.id) { host.setLook(Look.of(look.family.id, s.id)) }
         }, columns = 4, gap = 6), ui.gap(8))
-        card.addView(ui.text(13f, "muted", ui.medium, "Background"), ui.gap(14))
-        card.addView(ui.grid(Look.STYLES.map { (id, name) ->
-            ui.sub(name, on = id == look.style) { host.setLook(Look.of(look.family.id, look.shade.id, id, look.animate)) }
-        }, columns = 2, gap = 6), ui.gap(8))
-        val moving = ui.horizontal()
-        moving.addView(ui.text(15f, "text", ui.medium, "Moving background"), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        moving.addView(BubbleSwitch(context).apply {
-            setChecked(look.animate)
-            setOnCheckedChangeListener { on -> host.setLook(Look.of(look.family.id, look.shade.id, look.style, on)) }
-        })
-        card.addView(moving, ui.gap(14))
         return card
     }
 
@@ -183,6 +185,20 @@ class SettingsPage(host: Host) : Page(host) {
         card.addView(ui.text(12.5f, "faint", ui.regular,
             "Only on the home network: trips go straight to the house, never through the internet."), ui.gap(10))
         card.addView(ui.sub("Copy every trip file to Downloads", R.drawable.ic_mdi_download) { exportAll() }, ui.gap(10))
+        return card
+    }
+
+    private fun updateCard(): View {
+        val card = ui.card()
+        val (row, _, line) = ui.row(R.drawable.ic_mdi_information_outline, "CVDrive ${BuildConfig.VERSION_NAME}", "x")
+        update = line
+        card.addView(row)
+        card.addView(ui.sub("Check for updates", R.drawable.ic_mdi_download) {
+            host.updates.check(force = true)
+            tick(0)
+        }, ui.gap(10))
+        card.addView(ui.text(12.5f, "faint", ui.regular,
+            "From github.com/${BuildConfig.UPDATE_REPO}. Never offered while a trip is being recorded."), ui.gap(10))
         return card
     }
 

@@ -12,9 +12,10 @@ import kotlin.math.min
 
 /*
  * The route's shape, coloured by speed: faint when slow, the person's colour at
- * the trip's top speed. No map under it: the phone fetches no tiles and tells no
- * tile server where the truck went; the house's Car Trips draws it on a map.
- * A touch puts the cursor at the nearest point, shared with the charts.
+ * the trip's top speed, on a plain background: what a trip shows when the phone
+ * has no map of where it went (TripMap draws it on a downloaded one). No tile is
+ * ever fetched for a trip. A touch puts the cursor at the nearest point, shared
+ * with the charts.
  */
 class RouteView(context: Context) : View(context) {
     private val density = resources.displayMetrics.density

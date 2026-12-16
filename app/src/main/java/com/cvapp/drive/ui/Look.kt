@@ -13,11 +13,11 @@ import kotlin.math.sin
 
 /*
  * The CV look: a colour family and a shade, everything else derived. A port of
- * cv-core's cv-look.js (tokens(), paletteColours()), so CVDrive draws the very
+ * cv-core's cv-look.js (tokens()), so CVDrive draws the very
  * colours the CV Panel, Home Assistant's CV theme and CVapp draw for the same
  * choice. CVapp reads them off the house's page; CVDrive has no page, so it works
- * them out with the same formula. The fields are CVapp's Look's, so Bubble and
- * BackdropView are CVapp's code unchanged.
+ * them out with the same formula. The fields are CVapp's Look's, so Bubble is
+ * CVapp's code unchanged. The background is the look's plain colour: nothing moves.
  */
 
 class Family(val id: String, val name: String, val h: Double, val l: Double, val c: Double, val cs: Double,
@@ -28,13 +28,7 @@ class Shade(val id: String, val name: String, val dl: Double, val cf: Double)
 class Look private constructor(
     val family: Family,
     val shade: Shade,
-    /** One of BackdropView's styles: constellation, bubbles, lines, squares, stars, grid. */
-    val style: String,
-    /** False: the background stands still. */
-    val animate: Boolean,
 ) {
-    val fps = 30
-    val dots: Array<IntArray>
     val bg: Int
     val text: Int
     val text2: Int
@@ -75,7 +69,6 @@ class Look private constructor(
         text = rgb(t.getValue("text"))
         text2 = rgb(t.getValue("text-2"))
         text3 = rgb(t.getValue("text-3"))
-        dots = paletteColours(family, shade)
     }
 
     companion object {
@@ -103,17 +96,12 @@ class Look private constructor(
             Shade("classic", "Classic", 0.0, 1.00),
             Shade("deep", "Deep", -0.08, 0.95),
         )
-        val STYLES = listOf("constellation" to "Constellation", "bubbles" to "Bubbles", "lines" to "Lines",
-            "squares" to "Squares", "stars" to "Stars", "grid" to "Grid")
-
-        fun of(family: String, shade: String, style: String = "constellation", animate: Boolean = true) = Look(
+        fun of(family: String, shade: String) = Look(
             FAMILIES.firstOrNull { it.id == family } ?: FAMILIES[0],
             SHADES.firstOrNull { it.id == shade } ?: SHADES[2],
-            STYLES.firstOrNull { it.first == style }?.first ?: "constellation",
-            animate,
         )
 
-        /** cv-look.js's DEFAULT: Amber, Classic, Constellation. */
+        /** cv-look.js's DEFAULT: Amber, Classic. */
         val DEFAULT = of("amber", "classic")
 
         @Volatile var current: Look = DEFAULT
@@ -121,15 +109,13 @@ class Look private constructor(
 
         fun load(context: Context): Look {
             val p = context.getSharedPreferences("cvdrive", Context.MODE_PRIVATE)
-            current = of(p.getString("look_family", "amber")!!, p.getString("look_shade", "classic")!!,
-                p.getString("look_style", "constellation")!!, p.getBoolean("look_animate", true))
+            current = of(p.getString("look_family", "amber")!!, p.getString("look_shade", "classic")!!)
             return current
         }
 
         fun save(context: Context, look: Look) {
             context.getSharedPreferences("cvdrive", Context.MODE_PRIVATE).edit()
-                .putString("look_family", look.family.id).putString("look_shade", look.shade.id)
-                .putString("look_style", look.style).putBoolean("look_animate", look.animate).apply()
+                .putString("look_family", look.family.id).putString("look_shade", look.shade.id).apply()
             current = look
         }
 
@@ -158,15 +144,6 @@ class Look private constructor(
                 "on-bubble-accent" to (if (bubbleLight(bubble)) ink else WHITE),
                 "bg" to grey(0.165), "card" to grey(0.215), "popup" to grey(0.19), "glass" to grey(0.92),
                 "scrim" to grey(0.08), "text" to grey(0.91, 1.2), "text-2" to grey(0.70, 1.6), "text-3" to grey(0.50, 1.4),
-            )
-        }
-
-        /** The background's colours when they follow the look: cv-look.js's paletteColours('accent', ...). */
-        fun paletteColours(f: Family, s: Shade): Array<IntArray> {
-            val c = max(f.c * s.cf, 0.02)
-            return arrayOf(
-                oklch(0.72, c, f.h), oklch(0.64, f.c2, f.h2), oklch(0.78, c * 0.8, f.h + 14),
-                oklch(0.60, c, f.h - 14), oklch(0.76, f.c2 * 0.7, f.h2), oklch(0.68, c * 0.9, f.h),
             )
         }
 

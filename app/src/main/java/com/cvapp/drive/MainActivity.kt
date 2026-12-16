@@ -28,7 +28,6 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import com.cvapp.drive.house.Pairing
-import com.cvapp.drive.ui.BackdropView
 import com.cvapp.drive.ui.Bubble
 import com.cvapp.drive.ui.EnginePage
 import com.cvapp.drive.ui.Host
@@ -38,12 +37,13 @@ import com.cvapp.drive.ui.Page
 import com.cvapp.drive.ui.SettingsPage
 import com.cvapp.drive.ui.TripsPage
 import com.cvapp.drive.ui.Ui
+import com.cvapp.drive.update.Updates
 import java.util.concurrent.Executor
 import java.util.regex.Pattern
 import kotlin.concurrent.thread
 
 /*
- * The app's one window: the person's backdrop, a page, and the bar of four tabs
+ * The app's one window: the look's plain background, a page, and the bar of four tabs
  * at the bottom, as CVapp's screens sit on the house's look. Nothing here is
  * needed while driving: recording runs in DriveService and the notification
  * says what matters.
@@ -51,9 +51,9 @@ import kotlin.concurrent.thread
 class MainActivity : Activity(), Host {
     override val activity: Activity get() = this
     override lateinit var ui: Ui
+    override val updates by lazy { Updates(this) }
     private val handler = Handler(Looper.getMainLooper())
     private lateinit var root: FrameLayout
-    private lateinit var backdrop: BackdropView
     private lateinit var content: FrameLayout
     private lateinit var nav: LinearLayout
     private val tabs = listOf(
@@ -84,8 +84,6 @@ class MainActivity : Activity(), Host {
         window.setDecorFitsSystemWindows(false)
         window.isNavigationBarContrastEnforced = false
         root = FrameLayout(this).apply { tag = "bg" }
-        backdrop = BackdropView(this)
-        root.addView(backdrop, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         content = FrameLayout(this)
         root.addView(content, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         nav = LinearLayout(this).apply {
@@ -110,7 +108,7 @@ class MainActivity : Activity(), Host {
         buildNav()
         open(savedInstanceState?.getInt("tab") ?: 0)
         Bubble.paint(root, Look.current)
-        if (savedInstanceState == null) pairFrom(intent)
+        if (savedInstanceState == null && !pairFrom(intent)) updates.onLaunch()
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -121,12 +119,12 @@ class MainActivity : Activity(), Host {
     // A pairing link from CV Panel: cvdrive://pair?house=…&code=…. Any web page could open
     // one, so the app asks first, showing where trips would go, and takes only a house on
     // the home network.
-    private fun pairFrom(intent: Intent?) {
-        val link = Pairing.parse(intent?.data) ?: return
+    private fun pairFrom(intent: Intent?): Boolean {
+        val link = Pairing.parse(intent?.data) ?: return false
         intent?.data = null
         if (!Pairing.onHomeNetwork(link.house)) {
             toast("Not a house on the home network: ${link.house}")
-            return
+            return true
         }
         open(tabs.lastIndex)
         var sheet: android.app.Dialog? = null
@@ -151,6 +149,7 @@ class MainActivity : Activity(), Host {
                 },
             ), columns = 2, gap = 8), ui.gap(16))
         }
+        return true
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -161,11 +160,18 @@ class MainActivity : Activity(), Host {
     override fun onResume() {
         super.onResume()
         handler.post(tick)
+        updates.onResume()
     }
 
     override fun onPause() {
         handler.removeCallbacks(tick)
         super.onPause()
+    }
+
+    override fun onDestroy() {
+        updates.onDestroy()
+        stack.forEach { it.gone() }
+        super.onDestroy()
     }
 
     // Pages.
@@ -209,6 +215,7 @@ class MainActivity : Activity(), Host {
             return
         }
         tab = i
+        stack.forEach { it.gone() }
         stack.clear()
         pageViews.clear()
         stack += tabs[i].third(this)
@@ -232,6 +239,7 @@ class MainActivity : Activity(), Host {
         if (stack.size <= 1) return
         val gone = stack.removeAt(stack.lastIndex)
         pageViews.remove(gone)
+        gone.gone()
         show()
         stack.last().tick(0)
     }
@@ -249,6 +257,7 @@ class MainActivity : Activity(), Host {
     override fun setLook(look: Look) {
         Look.save(this, look)
         val keep = stack.toList()
+        keep.forEach { it.gone() }
         pageViews.clear()
         Bubble.paint(root, look)
         buildNav()

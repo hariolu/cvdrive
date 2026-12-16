@@ -15,7 +15,8 @@ import java.util.Locale
 
 /*
  * Everything the ECU says: who it is, its trouble
- * codes, and every parameter it answers with its value and the bytes it came in.
+ * codes, and every parameter it answers by the parts of the car, with its value (what
+ * it means, where the number says nothing) and the bytes it came in.
  * Read-only: CVDrive never clears a code or sends anything that changes the truck.
  */
 class EnginePage(host: Host) : Page(host) {
@@ -26,7 +27,7 @@ class EnginePage(host: Host) : Page(host) {
     private lateinit var list: LinearLayout
     private lateinit var search: EditText
     private val rows = mutableMapOf<Int, Pair<TextView, TextView>>()
-    private var listed = ""
+    private var listed: String? = null
 
     override fun build(): View {
         subtitle = ui.text(14f, "muted", ui.regular, "")
@@ -52,12 +53,12 @@ class EnginePage(host: Host) : Page(host) {
             addTextChangedListener(object : TextWatcher {
                 override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
                 override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
-                override fun afterTextChanged(s: Editable?) { listed = ""; fill() }
+                override fun afterTextChanged(s: Editable?) { listed = null; fill() }
             })
         }
         column.addView(search, ui.gap(6))
-        list = ui.card()
-        column.addView(list, ui.gap(8))
+        list = ui.vertical()
+        column.addView(list)
         tick(0)
         return scroll
     }
@@ -116,37 +117,44 @@ class EnginePage(host: Host) : Page(host) {
 
     private fun fill() {
         val find = search.text.toString().trim().lowercase(Locale.US)
-        val all = live.pids.values.sortedBy { it.code }
+        val all = live.pids.values
             .filter { find.isEmpty() || Channels.of(it.name).label.lowercase(Locale.US).contains(find) || it.name.contains(find) ||
-                "%02x".format(it.code).contains(find) }
-        val key = all.joinToString { it.code.toString() }
+                "%02x".format(it.code).contains(find) }.associateBy { it.name }
+        val key = all.keys.sorted().joinToString()
         if (key != listed) {
             listed = key
             list.removeAllViews()
             rows.clear()
             if (all.isEmpty()) {
-                list.addView(ui.text(13.5f, "muted", ui.regular,
+                val card = ui.card()
+                card.addView(ui.text(13.5f, "muted", ui.regular,
                     if (find.isEmpty()) "Nothing read yet: the list fills when the ECU answers." else "No reading by that name."))
+                list.addView(card, ui.gap(8))
             }
-            for ((i, pid) in all.withIndex()) {
-                if (i > 0) list.addView(View(context).apply { tag = "sep"; alpha = 0.35f },
-                    ui.lp(height = ui.dp(1)).apply { topMargin = ui.dp(2); bottomMargin = ui.dp(2) })
-                list.addView(row(pid))
+            for ((group, channels) in Channels.grouped(all.keys)) {
+                list.addView(ui.section(group.label, group.icon))
+                val card = ui.card()
+                for ((i, c) in channels.withIndex()) {
+                    if (i > 0) card.addView(View(context).apply { tag = "sep"; alpha = 0.35f },
+                        ui.lp(height = ui.dp(1)).apply { topMargin = ui.dp(2); bottomMargin = ui.dp(2) })
+                    card.addView(row(all.getValue(c.name), c))
+                }
+                list.addView(card, ui.gap(6))
             }
             Bubble.paint(list, Look.current)
         }
-        for (pid in all) {
+        for (pid in all.values) {
             val (value, hex) = rows[pid.code] ?: continue
             value.text = show(pid)
             hex.text = "01 %02X · %s".format(pid.code, pid.hex.chunked(2).joinToString(" ").uppercase(Locale.US).ifEmpty { "no data" })
         }
     }
 
-    private fun row(pid: PidRow): View {
-        val c = Channels.of(pid.name)
+    private fun row(pid: PidRow, c: Channel): View {
         val r = ui.horizontal().apply {
             setPadding(0, ui.dp(7), 0, ui.dp(7))
-            if (pid.value != null) {
+            // What only names the car or counts up has no chart to open.
+            if (pid.value != null && !c.fact) {
                 isClickable = true
                 foreground = ui.ripple()
                 setOnClickListener { LiveSheet.open(host, pid.name) }
@@ -157,21 +165,18 @@ class EnginePage(host: Host) : Page(host) {
         val hex = ui.oneLine(ui.text(11.5f, "faint", ui.mono, ""))
         words.addView(hex, ui.lp().apply { topMargin = ui.dp(3) })
         r.addView(words, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        val value = ui.text(15f, "text", ui.semibold, "")
-        r.addView(value)
+        val value = ui.text(if (c.fact) 13.5f else 15f, "text", ui.semibold, "").apply {
+            gravity = android.view.Gravity.END
+            maxWidth = ui.dp(190)
+        }
+        r.addView(value, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+            marginStart = ui.dp(10)
+        })
         rows[pid.code] = value to hex
         return r
     }
 
     private fun show(pid: PidRow): String {
-        val v = pid.value ?: return "—"
-        if (pid.name == "fuel_type") FUEL_TYPES[v.toInt()]?.let { return it }
-        val c = Channels.of(pid.name)
-        return if (c.unit.isEmpty() && pid.unit.isNotEmpty()) "%.2f %s".format(v, pid.unit) else c.withUnit(v)
-    }
-
-    companion object {
-        private val FUEL_TYPES = mapOf(1 to "Gasoline", 2 to "Methanol", 3 to "Ethanol", 4 to "Diesel", 5 to "LPG", 6 to "CNG",
-            8 to "Electric", 9 to "Bi-fuel gasoline", 17 to "Hybrid gasoline", 19 to "Hybrid diesel")
+        return Channels.of(pid.name).withUnit(pid.value)
     }
 }

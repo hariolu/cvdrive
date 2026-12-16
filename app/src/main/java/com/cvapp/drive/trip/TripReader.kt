@@ -79,6 +79,8 @@ class TripData(
     val track: Track,
     val events: List<TripEvent>,
     val rawCount: Long,
+    /** The battery as the whole file has it, from before the key too: the ECU sleeps while the starter turns. */
+    val battery: Series? = null,
 ) {
     val start: Double = (channels.values.mapNotNull { it.t.firstOrNull() } + listOfNotNull(track.t.firstOrNull())).minOrNull()
         ?: meta["opened"]?.toDoubleOrNull() ?: 0.0
@@ -141,11 +143,12 @@ class TripData(
         fun clipped(id: String, meta: Map<String, String>, channels: Map<String, Series>, track: Track,
                     events: List<TripEvent>, rawCount: Long): TripData {
             val ecu = channels.filterKeys { it !in DONGLE_CHANNELS }.values.filter { it.size > 0 }
-            if (ecu.isEmpty()) return TripData(id, meta, channels, track, events, rawCount)
+            val battery = channels["battery_voltage"] ?: channels["control_module_voltage"]
+            if (ecu.isEmpty()) return TripData(id, meta, channels, track, events, rawCount, battery)
             val a = ecu.minOf { it.t.first() }
             val b = ecu.maxOf { it.t.last() }
             return TripData(id, meta, channels.mapValues { it.value.between(a, b) }.filterValues { it.size > 0 },
-                track.between(a, b), events, rawCount)
+                track.between(a, b), events, rawCount, battery)
         }
 
         fun read(file: File, id: String): TripData {

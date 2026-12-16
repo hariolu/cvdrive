@@ -286,6 +286,20 @@ class TripStore(val folder: File) {
             runCatching { writeState(id, summary(id, old)) }.map { id }.getOrNull()
         }
 
+    /** Every [every]th GPS point of a closed trip (lon, lat): where it went, roughly. */
+    fun points(id: String, every: Int = 30): List<DoubleArray> {
+        val db = SQLiteDatabase.openDatabase(dbFile(id).path, null, SQLiteDatabase.OPEN_READONLY)
+        return try {
+            db.rawQuery("SELECT lon, lat FROM gps WHERE rowid % $every = 0", null).use { c ->
+                val out = ArrayList<DoubleArray>()
+                while (c.moveToNext()) out += doubleArrayOf(c.getDouble(0), c.getDouble(1))
+                out
+            }
+        } finally {
+            db.close()
+        }
+    }
+
     fun markSynced(id: String, house: String) {
         val state = readState(id) ?: return
         writeState(id, state.put("state", SYNCED).put("synced_at", now()).put("house", house))

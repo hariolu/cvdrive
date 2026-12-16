@@ -3,8 +3,9 @@ plugins {
     id 'org.jetbrains.kotlin.android'
 }
 
-// Where the in-app updater will look for new builds, "owner/repo" on github.com.
-def updateRepo = 'hariolu/cvdrive'
+// Where the in-app updater looks for new builds, "owner/repo" on github.com.
+// -PupdateRepo=owner/repo tries the updater against another repo's releases.
+def updateRepo = project.findProperty('updateRepo') ?: 'hariolu/cvdrive'
 
 // ── Release signing ──────────────────────────────────────────────────────────
 // The same key as CVapp's: one maker, one identity. It never enters the repo.
@@ -31,9 +32,11 @@ android {
         // dongle comes into reach, starts with Android 12.
         minSdk 31
         targetSdk 35
-        versionCode 4
-        versionName "0.3.1"
+        versionCode 6
+        versionName "0.5"
         buildConfigField "String", "UPDATE_REPO", "\"${updateRepo}\""
+        // MapLibre's native library per CPU: phones are arm64; debug builds add the emulator's x86_64.
+        ndk { abiFilters 'arm64-v8a' }
     }
 
     buildFeatures {
@@ -52,6 +55,9 @@ android {
     }
 
     buildTypes {
+        debug {
+            ndk { abiFilters 'x86_64' }
+        }
         release {
             minifyEnabled false
             if (canSignRelease) {
@@ -66,6 +72,11 @@ android {
                 output.outputFileName = "cvdrive-${variant.versionName}.apk"
             }
         }
+    }
+
+    packaging {
+        // Native libraries compressed in the APK: a smaller download, unpacked once at install.
+        jniLibs { useLegacyPackaging = true }
     }
 
     compileOptions {
@@ -84,6 +95,12 @@ android {
 
 dependencies {
     implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1'
+    // FileProvider, which hands an update to the installer. MapLibre brings it anyway.
+    implementation 'androidx.core:core:1.13.1'
+    // Draws the downloaded maps under a trip's route: open source, no Google services.
+    implementation 'org.maplibre.gl:android-sdk:13.8.0'
+    // MapLibre's own HTTP client, named here because MapTiles answers for it.
+    implementation 'com.squareup.okhttp3:okhttp:4.12.0'
 
     testImplementation 'junit:junit:4.13.2'
     testImplementation 'org.jetbrains.kotlinx:kotlinx-coroutines-test:1.8.1'

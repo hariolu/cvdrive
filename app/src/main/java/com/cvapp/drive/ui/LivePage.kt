@@ -76,7 +76,7 @@ class LivePage(host: Host) : Page(host) {
         // The last two minutes of one channel.
         val chartCard = ui.card()
         val picks = ui.horizontal()
-        for ((name, label) in listOf("speed" to "Speed", "rpm" to "RPM", "engine_load" to "Load", "throttle" to "Throttle",
+        for ((name, label) in listOf("speed" to "Speed", "rpm" to "RPM", "engine_load" to "Load", "pedal_d" to "Gas pedal",
             "coolant_temp" to "Coolant", "maf" to "Air flow", "battery_voltage" to "Battery")) {
             val b = ui.sub(label, on = name == chartChannel) { pickChart(name) }
             picks.addView(b, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
@@ -129,7 +129,7 @@ class LivePage(host: Host) : Page(host) {
         val c = Channels.of(name)
         chart.unit = c.unit
         chart.decimals = c.decimals
-        chart.fromZero = name in setOf("speed", "rpm", "engine_load", "throttle", "maf")
+        chart.fromZero = name in setOf("speed", "rpm", "engine_load", "pedal_d", "maf")
         for ((n, b) in chartPicks) {
             b.tag = if (n == name) "sub-on" else "sub"
             Bubble.paint(b, Look.current)

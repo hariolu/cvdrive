@@ -13,7 +13,18 @@ An optional companion to [CVapp](https://github.com/hariolu/cvapp) for Coyotes V
 - **It only ever reads.** The OBD code refuses any request that would clear codes, run tests or write to the dongle.
 - **It syncs at home only.** When the phone is on Wi-Fi and finds your house on the local network, sealed trips go to the house and are marked delivered. Pairing with the house uses a code from CV Panel. The key you get can only upload trips: it is not a Home Assistant token. A trip is deleted from the phone 30 days after the house confirmed it, and never before.
 
-No Google services, no analytics, no telemetry. The one library is `kotlinx-coroutines`.
+- **It shows the drive.** Live numbers while you drive, then every trip with its route, charts by group, and what the engine did: warm-up, battery at the start, charging, a fill-up.
+- **The map is offline.** Settings → Maps downloads the states you pick over Wi-Fi, from OpenStreetMap data by Protomaps. With no map, the route is drawn as a line. Nothing is fetched while you look at a trip.
+
+- **It updates itself.** CVDrive is not in any store. It asks this repository's releases for a new version a few times a day and offers it; Settings → Updates checks at once. Nothing is offered or installed while a trip is being recorded.
+
+Without the location permission a trip is recorded with no route.
+
+No Google services, no analytics, no telemetry. The libraries are `kotlinx-coroutines` and MapLibre, which draws the map.
+
+## Install
+
+Download the APK from the [latest release](https://github.com/hariolu/cvdrive/releases/latest) and open it on the phone (Android 12 or later, arm64). Later versions come through the app.
 
 ## The dongle
 
@@ -36,5 +47,9 @@ Release builds are signed with the same key as CVapp. The key never enters this 
 - `obd/`: the ELM327 protocol, the PID table, the read-only guard and the polling session. These are plain Kotlin and are tested on the JVM.
 - `trip/`: one SQLite file per trip (`meta`, `channels`, `samples`, `raw`, `gps`, `events`), the trip's life (open, hold, seal) and the GPS.
 - `house/`: pairing with the house and the upload job.
-- `DriveService`, `DongleWatch`, `MainActivity`: the foreground service, the companion-device wake-up and the one screen.
+- `map/`: choosing, downloading and serving the offline maps.
+- `update/`: finding, downloading and installing a new version from GitHub Releases ([how to release](docs/RELEASING.md)).
+- `ui/`: the pages, the charts and the map.
+- `design/`: what the icons and the map style are generated from. `design/icon/icon.py` draws the launcher icon from the mascot.
+- `DriveService`, `DongleWatch`, `MainActivity`: the foreground service, the companion-device wake-up and the screen.
 

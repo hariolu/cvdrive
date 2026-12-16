@@ -1,14 +1,13 @@
 package com.cvapp.drive
 
-import android.Manifest
 import android.app.Notification
 import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.os.IBinder
+import android.os.SystemClock
 import android.util.Log
 import com.cvapp.drive.obd.BleLink
 import com.cvapp.drive.obd.Elm327
@@ -45,6 +44,9 @@ class DriveService : Service() {
     @Volatile private var present = false
     @Volatile private var byHand = false
     @Volatile private var linkUp = false
+    /** After an update the dongle is tried until then; if it answers no more, the service lets go by itself. */
+    @Volatile private var resumeUntil = 0L
+    private val wanted: Boolean get() = present || byHand || SystemClock.elapsedRealtime() < resumeUntil
     private lateinit var gps: Gps
     private var shown: String? = null
 
@@ -59,17 +61,22 @@ class DriveService : Service() {
         goForeground(text(drive.recorder.state.value))
         when (intent?.action) {
             ACTION_PRESENT -> present = true
-            ACTION_GONE -> present = false
+            ACTION_GONE -> {
+                present = false
+                resumeUntil = 0
+            }
+            ACTION_RESUME -> resumeUntil = SystemClock.elapsedRealtime() + RESUME_MS
             ACTION_START -> byHand = true
             ACTION_STOP -> {
                 byHand = false
                 present = false
+                resumeUntil = 0
                 linkJob?.cancel()
             }
             else -> present = true // restarted by the system: try, and stop if nothing is there
         }
         Log.i(TAG, "start: ${intent?.action} present=$present byHand=$byHand")
-        if ((present || byHand) && linkJob?.isActive != true) linkJob = scope.launch { holdDongle() }
+        if (wanted && linkJob?.isActive != true) linkJob = scope.launch { holdDongle() }
         if (tickJob?.isActive != true) tickJob = scope.launch { tick() }
         return START_NOT_STICKY
     }
@@ -77,7 +84,7 @@ class DriveService : Service() {
     private suspend fun holdDongle() {
         val prefs = drive.prefs
         val recorder = drive.recorder
-        while (scope.isActive && (present || byHand)) {
+        while (scope.isActive && wanted) {
             val tcp = prefs.dongleKind == "tcp" && prefs.tcpAddress.isNotEmpty()
             val address = if (tcp) prefs.tcpAddress else prefs.dongleAddress
             if (address == null) {
@@ -117,7 +124,7 @@ class DriveService : Service() {
             val state = recorder.state.value
             val line = text(state)
             if (line != shown) goForeground(line)
-            if (!present && !byHand && !linkUp && !active && linkJob?.isActive != true) {
+            if (!wanted && !linkUp && !active && linkJob?.isActive != true) {
                 Log.i(TAG, "nothing to hold: stopping")
                 launch(Dispatchers.Main) { gps.stop(); stopSelf() }
                 return
@@ -132,7 +139,7 @@ class DriveService : Service() {
     private fun text(s: DriveState): String = when {
         s.tripId != null && s.holding -> "Engine off: the trip stays open 10 min"
         s.tripId != null -> "Recording" + (s.speedMph?.let { " · %.0f mph".format(it) } ?: "") +
-            (if (!s.gpsFix) " · no GPS yet" else "")
+            (if (!gps.allowed) " · no route, location not allowed" else if (!s.gpsFix) " · no GPS yet" else "")
         s.dongle == "connecting" -> "Connecting to the dongle"
         s.dongle == "no-ecu" -> "Dongle connected, waiting for the ignition"
         s.dongle == "connected" -> "The ECU answers"
@@ -152,9 +159,8 @@ class DriveService : Service() {
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .build()
-        val located = checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
         val types = ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE or
-            (if (located) ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION else 0)
+            (if (gps.allowed) ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION else 0)
         try {
             startForeground(NOTIFICATION_ID, notification, types)
         } catch (e: Exception) {
@@ -177,9 +183,12 @@ class DriveService : Service() {
         private const val TAG = "CVDrive"
         private const val NOTIFICATION_ID = 1
         private const val RETRY_MS = 5_000L
+        private const val RESUME_MS = 2 * 60_000L
         const val ACTION_PRESENT = "com.cvapp.drive.PRESENT"
         const val ACTION_GONE = "com.cvapp.drive.GONE"
         const val ACTION_START = "com.cvapp.drive.START"
+        /** The app was replaced by its update while it held the dongle. */
+        const val ACTION_RESUME = "com.cvapp.drive.RESUME"
         const val ACTION_STOP = "com.cvapp.drive.STOP"
 
         fun send(context: Context, action: String) {

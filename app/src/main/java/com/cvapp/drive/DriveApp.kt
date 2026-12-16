@@ -4,6 +4,8 @@ import android.app.Application
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import com.cvapp.drive.house.SyncJob
+import com.cvapp.drive.map.MapStore
+import com.cvapp.drive.map.UsState
 import com.cvapp.drive.trip.Recorder
 import com.cvapp.drive.trip.SEALED
 import com.cvapp.drive.trip.TripStore
@@ -16,6 +18,10 @@ class DriveApp : Application() {
         private set
     lateinit var prefs: Prefs
         private set
+    /** The downloaded maps, one file for every state. */
+    val maps: MapStore by lazy { MapStore(File(filesDir, "maps/maps.mbtiles")) }
+    /** The states a map can be downloaded for. */
+    val states: List<UsState> by lazy { UsState.parseAll(assets.open("map/states.json").bufferedReader().use { it.readText() }) }
 
     override fun onCreate() {
         super.onCreate()

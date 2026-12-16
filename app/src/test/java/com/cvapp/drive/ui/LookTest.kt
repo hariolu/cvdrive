@@ -29,11 +29,4 @@ class LookTest {
         assertEquals("#a1cae8", hex(t.getValue("bubble-accent")))
         assertEquals("#121c23", hex(t.getValue("on-bubble-accent")))
     }
-
-    @Test
-    fun backgroundFollowsTheColour() {
-        val dots = Look.paletteColours(Look.FAMILIES[0], Look.SHADES[2]).map { it.toList() }
-        assertEquals(listOf(listOf(214, 147, 99), listOf(151, 125, 191), listOf(218, 175, 125),
-            listOf(180, 106, 77), listOf(185, 167, 215), listOf(196, 137, 95)), dots)
-    }
 }
