@@ -12,7 +12,7 @@ import android.net.NetworkCapabilities
 import android.os.IBinder
 import android.util.Log
 import com.cvapp.drive.DriveApp
-import com.cvapp.drive.MainActivity
+import com.cvapp.drive.HomeActivity
 import com.cvapp.drive.R
 import com.cvapp.drive.drive
 import java.util.concurrent.ConcurrentHashMap
@@ -99,7 +99,7 @@ class MapService : Service() {
     }
 
     private fun foreground(what: String, pct: Int?) {
-        val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java),
+        val open = PendingIntent.getActivity(this, 0, Intent(this, HomeActivity::class.java),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val stopIntent = PendingIntent.getService(this, 1, Intent(this, MapService::class.java).setAction(ACTION_STOP),
             PendingIntent.FLAG_IMMUTABLE)

@@ -13,10 +13,11 @@ import android.bluetooth.BluetoothProfile
 import android.bluetooth.BluetoothStatusCodes
 import android.content.Context
 import android.os.Build
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import java.util.UUID
 
 /*
@@ -32,6 +33,9 @@ import java.util.UUID
  *
  * Android runs one GATT operation at a time and reports each by callback; [gattOp]
  * waits for that callback before the next.
+ *
+ * Every way a connection can fail comes out as [LinkClosed]. A coroutine timeout would
+ * not do: it is a kind of cancellation, and passes for the service being stopped.
  */
 
 private val PREFERRED_SERVICES = listOf("fff0", "ffe0", "18f0")
@@ -42,7 +46,13 @@ private const val CHUNK = 20
 private fun short(uuid: UUID) = uuid.toString().lowercase().substring(4, 8)
 
 @SuppressLint("MissingPermission") // the service starts only once BLUETOOTH_CONNECT is granted
-class BleLink(private val context: Context, private val address: String) : BufferedLink() {
+class BleLink(
+    private val context: Context,
+    private val address: String,
+    /** Wait in the background until the dongle is heard, instead of trying now. */
+    private val background: Boolean = false,
+    private val waitMs: Long = 20_000,
+) : BufferedLink() {
     private var gatt: BluetoothGatt? = null
     private var writeChar: BluetoothGattCharacteristic? = null
     private var writeType = BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE
@@ -93,12 +103,13 @@ class BleLink(private val context: Context, private val address: String) : Buffe
         val adapter: BluetoothAdapter = manager?.adapter ?: throw LinkClosed("no Bluetooth on this phone")
         if (!adapter.isEnabled) throw LinkClosed("Bluetooth is off")
         val device: BluetoothDevice = adapter.getRemoteDevice(address)
-        gatt = device.connectGatt(context, false, callback, BluetoothDevice.TRANSPORT_LE)
+        gatt = device.connectGatt(context, background, callback, BluetoothDevice.TRANSPORT_LE)
+            ?: throw LinkClosed("refused by Android")
         try {
-            withTimeout(20_000) { connected.await() }
+            withTimeoutOrNull(waitMs) { connected.await() } ?: throw LinkClosed("not in reach")
             val g = gatt!!
             if (!g.discoverServices()) throw LinkClosed("could not ask for the dongle's services")
-            val status = withTimeout(15_000) { discovered.await() }
+            val status = withTimeoutOrNull(15_000) { discovered.await() } ?: throw LinkClosed("service discovery: no answer")
             if (status != BluetoothGatt.GATT_SUCCESS) throw LinkClosed("service discovery failed ($status)")
             val (write, notify) = choose(g.services) ?: throw LinkClosed("no serial-like characteristics on this device")
             writeChar = write
@@ -107,7 +118,7 @@ class BleLink(private val context: Context, private val address: String) : Buffe
             for (c in notify) enableNotify(g, c)
         } catch (e: Exception) {
             close()
-            throw if (e is LinkClosed) e else LinkClosed(e.message ?: e.javaClass.simpleName)
+            throw if (e is LinkClosed || e is CancellationException) e else LinkClosed(e.message ?: e.javaClass.simpleName)
         }
     }
 
@@ -154,7 +165,7 @@ class BleLink(private val context: Context, private val address: String) : Buffe
         pending = done
         try {
             if (!start()) throw LinkClosed("$what: refused by Android")
-            val status = withTimeout(5_000) { done.await() }
+            val status = withTimeoutOrNull(5_000) { done.await() } ?: throw LinkClosed("$what: no answer")
             if (status != BluetoothGatt.GATT_SUCCESS) throw LinkClosed("$what failed ($status)")
         } finally {
             pending = null
@@ -182,6 +193,11 @@ class BleLink(private val context: Context, private val address: String) : Buffe
             }
             i += CHUNK
         }
+    }
+
+    /** End a wait for the dongle, so that it can be tried directly. No effect once connected. */
+    fun giveUp() {
+        connected.completeExceptionally(LinkClosed("heard: trying directly"))
     }
 
     override suspend fun close() {

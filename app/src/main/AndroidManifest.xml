@@ -6,6 +6,8 @@
     <uses-feature android:name="android.hardware.bluetooth_le" android:required="true" />
     <uses-feature android:name="android.software.companion_device_setup" android:required="true" />
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+    <!-- To hear the paired dongle come back while the app sleeps. Never where the phone is. -->
+    <uses-permission android:name="android.permission.BLUETOOTH_SCAN" android:usesPermissionFlags="neverForLocation" />
     <uses-permission android:name="android.permission.REQUEST_OBSERVE_COMPANION_DEVICE_PRESENCE" />
     <uses-permission android:name="android.permission.REQUEST_COMPANION_RUN_IN_BACKGROUND" />
     <uses-permission android:name="android.permission.REQUEST_COMPANION_START_FOREGROUND_SERVICES_FROM_BACKGROUND" />
@@ -33,6 +35,8 @@
          (a Wi-Fi dongle needs no Bluetooth); Android checks for one of a short list. -->
     <uses-permission android:name="android.permission.CHANGE_NETWORK_STATE" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- The few seconds between two tries at a lost dongle, so that sleep does not make them minutes. -->
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
 
     <!-- The house answers on plain http on its own network, as it does for CVapp. -->
     <application
@@ -46,13 +50,9 @@
         tools:ignore="UnusedAttribute">
 
         <activity
-            android:name=".MainActivity"
+            android:name=".HomeActivity"
             android:exported="true"
             android:launchMode="singleTask">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
             <!-- CV Panel → Car Trips → Vehicles → Add a phone: the house's address and a code. -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
@@ -61,6 +61,31 @@
                 <data android:scheme="cvdrive" android:host="pair" />
             </intent-filter>
         </activity>
+
+        <!-- The launcher's icon, one of the two at a time (LauncherIcon). The first keeps the name the
+             activity had up to 0.5: home screens point at it. -->
+        <activity-alias
+            android:name=".MainActivity"
+            android:enabled="true"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher"
+            android:targetActivity=".HomeActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".TripsWaiting"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_waiting"
+            android:targetActivity=".HomeActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
 
         <service
             android:name=".DriveService"
@@ -75,6 +100,10 @@
                 <action android:name="android.companion.CompanionDeviceService" />
             </intent-filter>
         </service>
+
+        <receiver
+            android:name=".DongleHeard"
+            android:exported="false" />
 
         <service
             android:name=".map.MapService"

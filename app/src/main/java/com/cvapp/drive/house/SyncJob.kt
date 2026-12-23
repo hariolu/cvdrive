@@ -7,6 +7,7 @@ import android.app.job.JobService
 import android.content.ComponentName
 import android.content.Context
 import android.util.Log
+import com.cvapp.drive.LauncherIcon
 import com.cvapp.drive.drive
 import com.cvapp.drive.trip.SEALED
 import java.text.SimpleDateFormat
@@ -17,7 +18,7 @@ import kotlin.concurrent.thread
 /*
  * Hands sealed trips to the house. Android runs this once the phone is on an
  * unmetered network (Wi-Fi); the job then asks the house's LAN address whether it
- * is there. Not home: it tries again in 15 minutes, as long as trips are waiting.
+ * is there. Not home: it tries again in five minutes, as long as trips are waiting.
  * Persisted, so a reboot does not lose it. JobScheduler is Android's own: no
  * Google, no library.
  */
@@ -41,7 +42,7 @@ class SyncJob : JobService() {
     companion object {
         private const val TAG = "CVDrive"
         private const val JOB_ID = 7
-        private const val RETRY_MS = 15 * 60_000L
+        const val RETRY_MS = 5 * 60_000L
 
         fun schedule(context: Context, delayMs: Long = 0) {
             val job = JobInfo.Builder(JOB_ID, ComponentName(context, SyncJob::class.java))
@@ -57,7 +58,7 @@ class SyncJob : JobService() {
             val app = context.drive
             val prefs = app.prefs
             val waiting = app.store.trips(SEALED)
-            if (waiting.isEmpty()) return false
+            if (waiting.isEmpty()) return app.recorder.active // the open one is this job's to look after
             if (prefs.houseUrl.isEmpty() || prefs.houseKey.isEmpty()) return false // not paired: nothing to try
             val house = House(prefs.houseUrl, prefs.houseKey)
             val hello = try {
@@ -76,10 +77,12 @@ class SyncJob : JobService() {
                     false
                 }
                 if (sent) app.store.markSynced(id, hello.optString("house")) else left = true
+                app.journal.note("trip $id " + if (sent) "handed over" else "not taken")
             }
+            LauncherIcon.refresh(context)
             prefs.lastSync = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).format(Date()) +
                 if (left) " (some left)" else ""
-            return left
+            return left || app.recorder.active
         }
     }
 }

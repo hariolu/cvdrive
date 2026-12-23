@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 13's themed icon while trips wait on the phone: the same coyote with a dot. -->
+<inset xmlns:android="http://schemas.android.com/apk/res/android"
+    android:drawable="@drawable/ic_waiting_sign"
+    android:inset="26%" />

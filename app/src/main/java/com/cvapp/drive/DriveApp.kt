@@ -3,6 +3,8 @@ package com.cvapp.drive
 import android.app.Application
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.os.Handler
+import android.os.Looper
 import com.cvapp.drive.house.SyncJob
 import com.cvapp.drive.map.MapStore
 import com.cvapp.drive.map.UsState
@@ -10,6 +12,7 @@ import com.cvapp.drive.trip.Recorder
 import com.cvapp.drive.trip.SEALED
 import com.cvapp.drive.trip.TripStore
 import java.io.File
+import kotlin.concurrent.thread
 
 class DriveApp : Application() {
     lateinit var store: TripStore
@@ -17,6 +20,8 @@ class DriveApp : Application() {
     lateinit var recorder: Recorder
         private set
     lateinit var prefs: Prefs
+        private set
+    lateinit var journal: Journal
         private set
     /** The downloaded maps, one file for every state. */
     val maps: MapStore by lazy { MapStore(File(filesDir, "maps/maps.mbtiles")) }
@@ -26,14 +31,26 @@ class DriveApp : Application() {
     override fun onCreate() {
         super.onCreate()
         prefs = Prefs(this)
+        journal = Journal(File(filesDir, "journal.txt"))
+        journal.started(this, BuildConfig.VERSION_NAME)
         store = TripStore(File(filesDir, "trips"))
         // A new process has no trip open: whatever is open was left by a killed one.
-        store.recover()
+        store.recover().forEach { journal.note("trip $it closed after the fact") }
         store.prune()
         // Trips summed up by 0.3 and older counted the hold's GPS and voltage as the trip.
         Thread { store.upgrade() }.start()
         recorder = Recorder(store)
-        recorder.onSealed = { SyncJob.schedule(this) }
+        recorder.journal = { journal.tail() }
+        recorder.onOpened = { id ->
+            journal.note("trip $id opened")
+            // If the process dies with the trip open, this job starts it again: the trip is closed and handed over.
+            SyncJob.schedule(this, SyncJob.RETRY_MS)
+        }
+        recorder.onSealed = {
+            journal.note("trip ${it.optString("id")} closed, ${it.optDouble("distance_mi")} mi")
+            LauncherIcon.refresh(this)
+            SyncJob.schedule(this)
+        }
 
         getSystemService(NotificationManager::class.java).createNotificationChannel(
             NotificationChannel(CHANNEL_DRIVE, "Recording", NotificationManager.IMPORTANCE_LOW).apply {
@@ -42,6 +59,8 @@ class DriveApp : Application() {
             }
         )
         if (store.trips(SEALED).isNotEmpty()) SyncJob.schedule(this)
+        // Not at once: a tap on the icon may be what started the process, and its screen comes next.
+        Handler(Looper.getMainLooper()).postDelayed({ thread { LauncherIcon.refresh(this) } }, 3000)
     }
 
     companion object {

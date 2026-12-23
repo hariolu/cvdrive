@@ -8,6 +8,8 @@ import android.util.Log
  * Android binds this when the associated dongle comes into reach or leaves it
  * (CompanionDeviceManager.startObservingDevicePresence). Being a companion app is
  * what lets CVDrive start its foreground service from the background.
+ *
+ * "Leaves" is not to be taken at its word, and a return may not be told at all: see [Reach].
  */
 class DongleWatch : CompanionDeviceService() {
     override fun onDeviceAppeared(associationInfo: AssociationInfo) {

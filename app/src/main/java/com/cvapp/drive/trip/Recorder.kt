@@ -17,7 +17,7 @@ import kotlinx.coroutines.flow.StateFlow
 
 /** What the notification and the screen show. */
 data class DriveState(
-    val dongle: String = "idle",       // idle, connecting, no-ecu, connected, error
+    val dongle: String = "idle",       // idle, connecting, looking, no-ecu, connected, error
     val detail: String = "",
     val tripId: String? = null,
     val holding: Boolean = false,
@@ -54,6 +54,10 @@ class Recorder(private val store: TripStore, private val holdSeconds: Double = H
     private val earlyRaw = ArrayDeque<Triple<Double, String, List<String>>>()
     private val earlyValues = ArrayDeque<Triple<Double, String, Double>>()
 
+    /** Called with a new trip's id. */
+    var onOpened: ((String) -> Unit)? = null
+    /** What the app did lately, for the trip to carry along. */
+    var journal: (() -> String)? = null
     /** Called whenever a trip is sealed, with its state. */
     var onSealed: ((org.json.JSONObject) -> Unit)? = null
 
@@ -175,6 +179,12 @@ class Recorder(private val store: TripStore, private val holdSeconds: Double = H
         while (earlyValues.isNotEmpty()) earlyValues.removeFirst().let { (vt, name, v) -> opened.addValue(name, v, vt) }
         opened.flush()
         Log.i(TAG, "trip ${opened.id} opened")
+        onOpened?.invoke(opened.id)
+        note(opened)
+    }
+
+    private fun note(trip: Trip) {
+        journal?.invoke()?.takeIf { it.isNotEmpty() }?.let { trip.setMeta(mapOf("journal" to it)) }
     }
 
     @Synchronized
@@ -187,6 +197,7 @@ class Recorder(private val store: TripStore, private val holdSeconds: Double = H
         val sealing = trip ?: return
         trip = null
         idleSince = null
+        note(sealing)
         val state = sealing.seal()
         Log.i(TAG, "trip ${sealing.id} sealed: ${state.optDouble("distance_mi")} mi, ${state.optLong("samples")} samples")
         _state.value = _state.value.copy(tripId = null, holding = false)

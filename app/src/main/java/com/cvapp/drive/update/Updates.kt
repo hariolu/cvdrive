@@ -159,12 +159,13 @@ class Updates(private val host: Host) {
         // The engine may have started while the APK came down.
         if (onTheRoad) return offer(release)
         prefs.heldAtUpdate = activity.drive.recorder.state.value.dongle in HELD
+        activity.drive.journal.note("update to ${release.versionName} handed to the installer")
         runCatching { activity.startActivity(Updater.installIntent(activity, apk)) }
             .onFailure { host.toast("This phone has no package installer") }
     }
 
     private companion object {
-        /** The dongle's states with the link up. */
-        val HELD = setOf("connected", "no-ecu")
+        /** The dongle's states to go on with after the update: the link up, or looked for. */
+        val HELD = setOf("connected", "no-ecu", "looking")
     }
 }

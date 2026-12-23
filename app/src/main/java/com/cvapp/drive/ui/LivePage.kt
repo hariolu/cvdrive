@@ -230,6 +230,7 @@ class LivePage(host: Host) : Page(host) {
             s.dongle == "connected" -> "The ECU answers"
             s.dongle == "no-ecu" -> "Connected · waiting for the ignition"
             s.dongle == "connecting" -> "Connecting…"
+            s.dongle == "looking" -> "Not in reach · looking for it"
             s.dongle == "error" -> s.detail.ifEmpty { "Could not connect" }
             prefs.dongleAddress == null && prefs.dongleKind != "tcp" -> "Not paired yet"
             else -> "Wakes by itself when the dongle is in reach"

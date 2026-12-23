@@ -51,5 +51,5 @@ Release builds are signed with the same key as CVapp. The key never enters this 
 - `update/`: finding, downloading and installing a new version from GitHub Releases ([how to release](docs/RELEASING.md)).
 - `ui/`: the pages, the charts and the map.
 - `design/`: what the icons and the map style are generated from. `design/icon/icon.py` draws the launcher icon from the mascot.
-- `DriveService`, `DongleWatch`, `MainActivity`: the foreground service, the companion-device wake-up and the screen.
+- `DriveService`, `DongleWatch`, `HomeActivity`: the foreground service, the companion-device wake-up and the screen.
 

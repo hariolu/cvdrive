@@ -3,6 +3,7 @@ package com.cvapp.drive.house
 import android.content.Context
 import android.net.Uri
 import android.os.Build
+import com.cvapp.drive.LauncherIcon
 import com.cvapp.drive.drive
 import java.net.Inet4Address
 import java.net.URI
@@ -55,6 +56,7 @@ object Pairing {
         prefs.houseUrl = url
         prefs.houseKey = reply.getString("key")
         prefs.houseName = reply.optString("house")
+        LauncherIcon.refresh(context)
         SyncJob.schedule(context)
         return prefs.houseName.ifEmpty { url }
     }

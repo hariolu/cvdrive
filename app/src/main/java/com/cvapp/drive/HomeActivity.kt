@@ -48,7 +48,7 @@ import kotlin.concurrent.thread
  * needed while driving: recording runs in DriveService and the notification
  * says what matters.
  */
-class MainActivity : Activity(), Host {
+class HomeActivity : Activity(), Host {
     override val activity: Activity get() = this
     override lateinit var ui: Ui
     override val updates by lazy { Updates(this) }
@@ -108,6 +108,9 @@ class MainActivity : Activity(), Host {
         buildNav()
         open(savedInstanceState?.getInt("tab") ?: 0)
         Bubble.paint(root, Look.current)
+        // New in 0.6 and of the same group as the one allowed at pairing: Android grants it without a word.
+        if (granted(Manifest.permission.BLUETOOTH_CONNECT) && !Presence.mayScan(this))
+            requestPermissions(arrayOf(Manifest.permission.BLUETOOTH_SCAN), 1)
         if (savedInstanceState == null && !pairFrom(intent)) updates.onLaunch()
     }
 
@@ -155,6 +158,18 @@ class MainActivity : Activity(), Host {
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         outState.putInt("tab", tab)
+    }
+
+    override fun onStart() {
+        super.onStart()
+        LauncherIcon.inView = true
+    }
+
+    override fun onStop() {
+        super.onStop()
+        if (isChangingConfigurations) return
+        LauncherIcon.inView = false
+        thread { LauncherIcon.refresh(this) }
     }
 
     override fun onResume() {
@@ -277,7 +292,8 @@ class MainActivity : Activity(), Host {
 
     override fun permissions(): List<Pair<String, Boolean>> {
         val out = mutableListOf(
-            "Nearby devices, to talk to the dongle" to granted(Manifest.permission.BLUETOOTH_CONNECT),
+            "Nearby devices, to talk to the dongle" to
+                (granted(Manifest.permission.BLUETOOTH_CONNECT) && Presence.mayScan(this)),
             "Location, for the route" to granted(Manifest.permission.ACCESS_FINE_LOCATION),
             "Location all the time, to record with the screen off" to granted(Manifest.permission.ACCESS_BACKGROUND_LOCATION),
         )
@@ -290,7 +306,7 @@ class MainActivity : Activity(), Host {
 
     @SuppressLint("BatteryLife") // a companion app that records drives is what this exemption is for
     override fun askPermissions() {
-        val first = mutableListOf(Manifest.permission.BLUETOOTH_CONNECT, Manifest.permission.ACCESS_FINE_LOCATION,
+        val first = mutableListOf(Manifest.permission.BLUETOOTH_CONNECT, Manifest.permission.BLUETOOTH_SCAN, Manifest.permission.ACCESS_FINE_LOCATION,
             Manifest.permission.ACCESS_COARSE_LOCATION)
         if (Build.VERSION.SDK_INT >= 33) first += Manifest.permission.POST_NOTIFICATIONS
         val ask = first.filterNot(::granted)
@@ -336,7 +352,6 @@ class MainActivity : Activity(), Host {
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
         if (requestCode != PAIR || resultCode != RESULT_OK || data == null) return
-        val cdm = getSystemService(CompanionDeviceManager::class.java)
         val prefs = drive.prefs
         if (Build.VERSION.SDK_INT >= 33) {
             val info = data.getParcelableExtra(CompanionDeviceManager.EXTRA_ASSOCIATION, AssociationInfo::class.java) ?: return
@@ -351,10 +366,7 @@ class MainActivity : Activity(), Host {
         }
         prefs.dongleKind = "ble"
         prefs.protocol = null // another dongle may be on another vehicle
-        prefs.dongleAddress?.let {
-            @Suppress("DEPRECATION")
-            cdm.startObservingDevicePresence(it)
-        }
+        Presence.watch(this)
         toast("Paired with ${prefs.dongleName.ifEmpty { "the dongle" }}. Connecting.")
         // Connect at once: the dongle is in reach, it was just picked from the list.
         DriveService.send(this, DriveService.ACTION_START)

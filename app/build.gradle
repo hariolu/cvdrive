@@ -32,8 +32,8 @@ android {
         // dongle comes into reach, starts with Android 12.
         minSdk 31
         targetSdk 35
-        versionCode 6
-        versionName "0.5"
+        versionCode 7
+        versionName "0.6"
         buildConfigField "String", "UPDATE_REPO", "\"${updateRepo}\""
         // MapLibre's native library per CPU: phones are arm64; debug builds add the emulator's x86_64.
         ndk { abiFilters 'arm64-v8a' }

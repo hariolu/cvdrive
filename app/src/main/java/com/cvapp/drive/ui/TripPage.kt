@@ -6,6 +6,7 @@ import android.view.ViewGroup
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.TextView
+import com.cvapp.drive.LauncherIcon
 import com.cvapp.drive.R
 import com.cvapp.drive.drive
 import com.cvapp.drive.house.SyncJob
@@ -236,6 +237,7 @@ class TripPage(host: Host, private val id: String) : Page(host) {
             delete = ui.sub("Delete", R.drawable.ic_mdi_delete_outline) {
                 if (delete.tag == "danger-on") {
                     context.drive.store.delete(id)
+                    LauncherIcon.refresh(context)
                     host.toast("Trip deleted")
                     host.back()
                 } else {
