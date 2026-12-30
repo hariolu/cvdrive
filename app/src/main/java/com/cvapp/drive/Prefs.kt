@@ -1,6 +1,9 @@
 package com.cvapp.drive
 
 import android.content.Context
+import com.cvapp.drive.alert.Notify
+import com.cvapp.drive.alert.Rule
+import com.cvapp.drive.alert.Setting
 import com.cvapp.drive.obd.ObdMemory
 import com.cvapp.drive.update.Release
 
@@ -61,6 +64,54 @@ class Prefs(context: Context) : ObdMemory {
         get() = p.getString("last_sync", "") ?: ""
         set(v) = p.edit().putString("last_sync", v).apply()
 
+    // Warnings and notices (alert/).
+
+    fun rule(rule: Rule): Setting = Setting(p.getBoolean("warn_${rule.key}", true),
+        p.getString("warn_${rule.key}_line", null)?.toDoubleOrNull() ?: rule.default)
+
+    fun setRule(rule: Rule, setting: Setting) = p.edit().putBoolean("warn_${rule.key}", setting.on)
+        .putString("warn_${rule.key}_line", rule.clamp(setting.line).toString()).apply()
+
+    /** A new trouble code rings. */
+    var codesOn: Boolean
+        get() = p.getBoolean("warn_codes", true)
+        set(v) = p.edit().putBoolean("warn_codes", v).apply()
+
+    /** The stored codes last read, so only a new one rings. */
+    var knownCodes: Set<String>
+        get() = p.getString("known_codes", "")!!.split(",").filter { it.isNotEmpty() }.toSet()
+        set(v) = p.edit().putString("known_codes", v.sorted().joinToString(",")).apply()
+
+    fun notice(notice: Notify.Notice): Boolean = p.getBoolean("notice_${notice.key}", notice.default)
+    fun setNotice(notice: Notify.Notice, on: Boolean) = p.edit().putBoolean("notice_${notice.key}", on).apply()
+
+    // The screen.
+
+    /** "phone": as Android turns it; "upright"; "sideways". */
+    var orientation: String
+        get() = p.getString("screen_orientation", "phone") ?: "phone"
+        set(v) = p.edit().putString("screen_orientation", v).apply()
+
+    /** The screen stays on while the Drive tab or the night view is shown and the ECU answers. */
+    var keepScreenOn: Boolean
+        get() = p.getBoolean("screen_keep_on", true)
+        set(v) = p.edit().putBoolean("screen_keep_on", v).apply()
+
+    /** The Drive tab's readings in their order: the first two large. */
+    var driveSlots: List<String>
+        get() = p.getString("drive_slots", null)?.split(",")?.filter { it.isNotEmpty() }?.takeIf { it.size >= 2 } ?: DEFAULT_SLOTS
+        set(v) = p.edit().putString("drive_slots", v.joinToString(",")).apply()
+
+    /** The night view's readings in their order. */
+    var nightSlots: List<String>
+        get() = p.getString("night_slots", null)?.split(",")?.filter { it.isNotEmpty() }?.takeIf { it.isNotEmpty() } ?: NIGHT_SLOTS
+        set(v) = p.edit().putString("night_slots", v.joinToString(",")).apply()
+
+    /** The night view's own screen brightness, 0 to 1: low, it is for the dark. */
+    var nightBrightness: Float
+        get() = p.getFloat("night_brightness", NIGHT_BRIGHTNESS)
+        set(v) = p.edit().putFloat("night_brightness", v).apply()
+
     // Updates (update/).
 
     var lastUpdateCheck: Long
@@ -86,4 +137,11 @@ class Prefs(context: Context) : ObdMemory {
     var heldAtUpdate: Boolean
         get() = p.getBoolean("update_held", false)
         set(v) { p.edit().putBoolean("update_held", v).commit() }
+
+    companion object {
+        val DEFAULT_SLOTS = listOf("speed", "rpm", "coolant_temp", "battery_voltage", "fuel_level", "engine_load",
+            "intake_temp", "pedal_d", "mpg_instant", "maf", "timing_advance", "throttle")
+        val NIGHT_SLOTS = listOf("speed", "coolant_temp", "battery_voltage", "fuel_level")
+        const val NIGHT_BRIGHTNESS = 0.15f
+    }
 }

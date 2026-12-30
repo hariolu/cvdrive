@@ -27,6 +27,12 @@ interface Host {
     val updates: Updates
     /** Runs [tick] with the screen's own ticks (4 a second) until the returned function is called. */
     fun every(tick: () -> Unit): () -> Unit
+    /** Turns the screen as Settings say (Prefs.orientation). */
+    fun applyScreen()
+    /** Keeps the screen from going dark while [on]. */
+    fun keepScreenOn(on: Boolean)
+    /** The screen's brightness for a full-screen page, 0 to 1; any other page has the phone's. */
+    fun brightness(level: Float)
 }
 
 abstract class Page(val host: Host) {
@@ -34,6 +40,9 @@ abstract class Page(val host: Host) {
     val context: Context get() = host.activity
 
     abstract fun build(): View
+
+    /** The page has the whole screen: no tabs, no Android bars (the night view). */
+    open val fullScreen: Boolean get() = false
 
     /** Four times a second while the page is on screen; [n] counts the ticks. */
     open fun tick(n: Long) {}

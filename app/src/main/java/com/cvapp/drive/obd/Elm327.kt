@@ -357,15 +357,32 @@ class ElmTimeout(command: String) : ElmError("no reply in time to $command")
  * late gave every PID the same lag, so this stretches every period by the same
  * factor instead, and the fast stay fast. Times are in seconds.
  */
-class Poller(supported: Set<Int>) {
+class Poller(supported: Set<Int>, private val focus: () -> Set<String> = { emptySet() }) {
+    companion object {
+        /** A reading a screen shows comes at least this often, in seconds. */
+        const val FOCUS_PERIOD = MEDIUM
+    }
+
     val pids: List<Pid> = (supported - SUPPORT_BASES).sorted().map { Pids.forCode(it) }
     val due: MutableMap<Int, Double> = pids.associate { it.code to 0.0 }.toMutableMap()
+    private var focused: Set<String> = emptySet()
 
-    private fun lateness(pid: Pid, now: Double) = (now - due.getValue(pid.code)) / pid.period
+    private fun period(pid: Pid) = if (pid.name in focused) minOf(pid.period, FOCUS_PERIOD) else pid.period
+
+    private fun lateness(pid: Pid, now: Double) = (now - due.getValue(pid.code)) / period(pid)
+
+    /** What the screen shows now; a reading that has just come into view is due at once. */
+    private fun refocus(now: Double) {
+        val wanted = focus()
+        if (wanted == focused) return
+        for (pid in pids) if (pid.name in wanted && pid.name !in focused) due[pid.code] = minOf(due.getValue(pid.code), now)
+        focused = wanted
+    }
 
     fun next(now: Double): Pid? {
+        refocus(now)
         val pid = pids.maxByOrNull { lateness(it, now) } ?: return null
-        due[pid.code] = now + pid.period
+        due[pid.code] = now + period(pid)
         return pid
     }
 
@@ -378,7 +395,7 @@ class Poller(supported: Set<Int>) {
             for (pid in others.take(most - 1)) {
                 // Only those due within half a period: a PID read a moment ago only lengthens the answer.
                 if (lateness(pid, now) < -0.5) break
-                due[pid.code] = now + pid.period
+                due[pid.code] = now + period(pid)
                 group += pid
             }
         }

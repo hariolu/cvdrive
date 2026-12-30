@@ -17,6 +17,14 @@ class ChannelsTest {
             assertFalse(name, Channels.of(name).fact)
     }
 
+    /** A bare degree sign sits on the number; every other unit after a space. */
+    @Test
+    fun unitsAfterTheNumber() {
+        assertEquals("19.0°", Channels.of("timing_advance").withUnit(19.0))
+        assertEquals("72 °F", Channels.of("intake_temp").withUnit(72.0))
+        assertEquals("60 %", Channels.of("fuel_level").withUnit(60.0))
+    }
+
     @Test
     fun factsInWords() {
         assertEquals("OBD-II, California", Channels.of("obd_standard").withUnit(1.0))

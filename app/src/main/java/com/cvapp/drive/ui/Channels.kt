@@ -27,8 +27,10 @@ class Channel(val name: String, val label: String, val icon: Int, val unit: Stri
     fun withUnit(v: Double?): String = when {
         v == null -> "—"
         fact -> Channels.words(name, v)
-        else -> format(v) + (if (unit.isEmpty()) "" else " $unit")
+        else -> format(v) + gap + unit
     }
+    /** What stands between a number and its unit: nothing before a bare degree sign, a space otherwise. */
+    val gap: String get() = if (unit.isEmpty() || unit == "°") "" else " "
 }
 
 object Channels {
@@ -61,6 +63,9 @@ object Channels {
         Channel("run_time", "Since the engine started", R.drawable.ic_mdi_timer_outline, "", 0, Group.CAR),
     ).associateBy { it.name }
     private val order = known.keys.withIndex().associate { it.value to it.index }
+
+    /** The readings named here, in their order: what the Drive tab offers before the truck has said more. */
+    val names: List<String> get() = known.keys.toList()
 
     /** Where the rest of the standard parameters go; what is named nowhere is a reading of the engine's. */
     private val fuel = setOf("fuel_pressure", "fuel_rail_pressure_vacuum", "fuel_rail_pressure", "fuel_rail_absolute", "fuel_rate",

@@ -23,6 +23,7 @@ import com.cvapp.drive.trip.Gps
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.currentCoroutineContext
@@ -155,6 +156,8 @@ class DriveService : Service() {
                 if (upSince != 0L) {
                     Log.w(TAG, "dongle: ${e.message}")
                     drive.journal.note("link lost: ${e.message}")
+                    // The ECU was answering: no key turned off, the recording stopped mid-drive.
+                    if (recorder.recording) drive.watch.lost()
                 }
                 // Not in reach is no error once it is looked for; the first tries say what went wrong.
                 recorder.dongle(if (reach.wanted) "looking" else "error", e.message ?: e.javaClass.simpleName, null)
@@ -162,7 +165,8 @@ class DriveService : Service() {
                 waiting = null
                 val useful = recorder.state.value.ignition
                 linkUp = false
-                link.close()
+                // A stopped service is cancelled, and a cancelled close would leave the link open and the trip recording.
+                withContext(NonCancellable) { link.close() }
                 recorder.ecuGone()
                 if (upSince != 0L) {
                     if (currentCoroutineContext().isActive) reach.lost(SystemClock.elapsedRealtime() - upSince, useful)
@@ -196,6 +200,11 @@ class DriveService : Service() {
         while (scope.isActive) {
             recorder.step()
             recorder.flush()
+            try {
+                drive.watch.tick()
+            } catch (e: Exception) {
+                Log.w(TAG, "watch: ${e.message}")
+            }
             val active = recorder.active
             val recording = recorder.recording
             launch(Dispatchers.Main) { if (recording) gps.start() else gps.stop() }

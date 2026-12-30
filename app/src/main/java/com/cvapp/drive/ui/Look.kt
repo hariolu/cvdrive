@@ -48,6 +48,8 @@ class Look private constructor(
     val popup: Int
     val scrim: Int
     val dark = true
+    /** The panel's red, for what is past a warning's line or takes something away. */
+    val danger = 0xFFF48B8B.toInt()
 
     init {
         val t = rawTokens(family, shade)

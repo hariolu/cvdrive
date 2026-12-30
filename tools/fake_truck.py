@@ -13,6 +13,8 @@ a made-up road in empty Nevada, so the route matches the speed.
     python3 tools/fake_truck.py             # one trip from the app's first connection, then the key stays off
     python3 tools/fake_truck.py --loop      # trips forever
     python3 tools/fake_truck.py --no-gps    # leave the emulator's location alone
+    python3 tools/fake_truck.py --hot       # the engine overheats (coolant to 245 °F): the warning
+    python3 tools/fake_truck.py --fuel 13 --volts 12.2   # low fuel, not charging
 
 Read-only, like the app: it answers only what it is asked.
 """
@@ -45,13 +47,15 @@ def interpolate(points, t):
 class Truck:
     """The truck's state at any moment of the script."""
 
-    def __init__(self, loop_forever):
+    def __init__(self, loop_forever, hot=False, fuel=62.0, volts=14.12):
         self.loop_forever = loop_forever
         self.started = None  # the script starts when the app first connects
         self.lat, self.lon = START
         self.heading = 62.0
-        self.fuel = 62.0
-        self.coolant_f = 68.0
+        self.fuel = fuel
+        self.hot = hot
+        self.running_volts = volts
+        self.coolant_f = 205.0 if hot else 68.0
         self.speed = 0.0
         self.last = time.monotonic()
         self.total = sum(seconds for _, seconds in SCRIPT)
@@ -77,7 +81,7 @@ class Truck:
         self.speed = interpolate(DRIVE, t) if name == "drive" else 0.0
         running = name in ("idle", "drive")
         if running:
-            self.coolant_f = min(195.0, self.coolant_f + dt * 0.9)
+            self.coolant_f = min(245.0, self.coolant_f + dt * 0.5) if self.hot else min(195.0, self.coolant_f + dt * 0.9)
             self.fuel = max(5.0, self.fuel - dt * (0.004 + self.speed * 0.0002))
         if self.speed > 0:
             # A gently winding road: the heading drifts and swings at the slow bend.
@@ -106,7 +110,7 @@ class Truck:
             "coolant": self.coolant_f,
             "intake": 64.0 + (8 if running else 0),
             "fuel": self.fuel,
-            "volts": 14.12 if running else 12.1,
+            "volts": self.running_volts if running else 12.1,
         }
 
 
@@ -279,8 +283,11 @@ async def main():
     parser.add_argument("--loop", action="store_true", help="drive again and again")
     parser.add_argument("--no-gps", action="store_true", help="do not set the emulator's location")
     parser.add_argument("--serial", default="emulator-5554", help="the emulator adb talks to")
+    parser.add_argument("--hot", action="store_true", help="the engine overheats: coolant from 205 to 245 °F")
+    parser.add_argument("--fuel", type=float, default=62.0, help="the fuel level at the start, %%")
+    parser.add_argument("--volts", type=float, default=14.12, help="the voltage with the engine running")
     args = parser.parse_args()
-    truck = Truck(args.loop)
+    truck = Truck(args.loop, hot=args.hot, fuel=args.fuel, volts=args.volts)
     clients = set()
     server = await asyncio.start_server(lambda r, w: serve_client(truck, clients, r, w), "127.0.0.1", args.port)
     print(f"Fake truck on 127.0.0.1:{args.port} (the emulator's 10.0.2.2:{args.port}). "

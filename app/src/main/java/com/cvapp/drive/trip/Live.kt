@@ -42,6 +42,13 @@ class Live {
         /** Gallons of gasoline per gram of air at the stoichiometric 14.7. */
         private const val AIR_G_PER_GAL = 14.7 * 2801
         private const val MPG_FROM_MPH_PER_MAF = 11.44
+
+        /**
+         * How old a reading may be and still stand for now. Speed and revs come several times a
+         * second, but the inventory of every reading, once a connection, holds them up for some
+         * seconds: 12 covers it. The slow ones come up to 8 s apart.
+         */
+        fun freshFor(name: String) = if (name == "speed" || name == "rpm") 12.0 else 30.0
     }
 
     private val latest = ConcurrentHashMap<String, Pair<Double, Double>>() // name → (t, value)
@@ -52,6 +59,9 @@ class Live {
     @Volatile var permanent: List<String> = emptyList()
     @Volatile var vin = ""
     @Volatile var protocol = ""
+    /** The readings on screen (Drive, the night view) and until when: the poller reads them at least once a second meanwhile. */
+    @Volatile var focus: Set<String> = emptySet()
+    @Volatile var focusUntil = 0.0
 
     // The trip computer, for the trip that is open.
     @Volatile var distanceMi = 0.0
@@ -73,6 +83,11 @@ class Live {
     }
 
     fun history(name: String, seconds: Double = KEEP_S) = rings[name]?.since(now() - seconds)
+
+    /** Every reading that has a value this run, for the Drive tab's list of what can be shown. */
+    fun names(): Set<String> = rings.keys.toSet()
+
+    fun focused(): Set<String> = if (now() < focusUntil) focus else emptySet()
 
     fun forgetEcu() {
         for (name in latest.keys.toList()) if (name != "dongle_voltage" && name != "battery_voltage") latest.remove(name)

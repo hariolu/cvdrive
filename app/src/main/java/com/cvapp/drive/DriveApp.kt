@@ -5,6 +5,9 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.os.Handler
 import android.os.Looper
+import android.util.Log
+import com.cvapp.drive.alert.Notify
+import com.cvapp.drive.alert.Watch
 import com.cvapp.drive.house.SyncJob
 import com.cvapp.drive.map.MapStore
 import com.cvapp.drive.map.UsState
@@ -22,6 +25,9 @@ class DriveApp : Application() {
     lateinit var prefs: Prefs
         private set
     lateinit var journal: Journal
+        private set
+    /** The warnings and notices, judged from the service's tick. */
+    lateinit var watch: Watch
         private set
     /** The downloaded maps, one file for every state. */
     val maps: MapStore by lazy { MapStore(File(filesDir, "maps/maps.mbtiles")) }
@@ -46,11 +52,15 @@ class DriveApp : Application() {
             // If the process dies with the trip open, this job starts it again: the trip is closed and handed over.
             SyncJob.schedule(this, SyncJob.RETRY_MS)
         }
+        watch = Watch(this)
         recorder.onSealed = {
             journal.note("trip ${it.optString("id")} closed, ${it.optDouble("distance_mi")} mi")
             LauncherIcon.refresh(this)
             SyncJob.schedule(this)
+            // A notice is never worth a trip: whatever it does, the trip is sealed and handed over.
+            runCatching { watch.sealed(it) }.onFailure { e -> Log.w("CVDrive", "trip notice: $e") }
         }
+        recorder.onCodes = { codes -> runCatching { watch.codes(codes) }.onFailure { e -> Log.w("CVDrive", "codes notice: $e") } }
 
         getSystemService(NotificationManager::class.java).createNotificationChannel(
             NotificationChannel(CHANNEL_DRIVE, "Recording", NotificationManager.IMPORTANCE_LOW).apply {
@@ -58,6 +68,7 @@ class DriveApp : Application() {
                 setShowBadge(false)
             }
         )
+        Notify.channels(this)
         if (store.trips(SEALED).isNotEmpty()) SyncJob.schedule(this)
         // Not at once: a tap on the icon may be what started the process, and its screen comes next.
         Handler(Looper.getMainLooper()).postDelayed({ thread { LauncherIcon.refresh(this) } }, 3000)

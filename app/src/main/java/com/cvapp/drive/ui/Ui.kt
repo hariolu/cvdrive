@@ -176,6 +176,18 @@ class Ui(val context: Context) {
         setOnClickListener { onTap() }
     }
 
+    /** A square sub-button holding an icon only; [description] is what a screen reader says. */
+    fun iconButton(res: Int, description: String, on: Boolean = false, onTap: () -> Unit) = ImageView(context).apply {
+        setImageResource(res)
+        tag = if (on) "sub-on" else "sub"
+        contentDescription = description
+        val pad = dp(10)
+        setPadding(pad, pad, pad, pad)
+        layoutParams = LinearLayout.LayoutParams(dp(42), dp(42))
+        isClickable = true
+        setOnClickListener { onTap() }
+    }
+
     fun separator() = View(context).apply {
         tag = "sep"
         layoutParams = lp(ViewGroup.LayoutParams.MATCH_PARENT, dp(2)).apply { topMargin = dp(8); bottomMargin = dp(8) }
@@ -185,7 +197,8 @@ class Ui(val context: Context) {
     fun grid(views: List<View>, columns: Int = 2, gap: Int = 10): LinearLayout {
         val box = vertical()
         views.chunked(columns).forEachIndexed { i, chunk ->
-            val r = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
+            // Cells line up by their tops: a label that wraps must not push its neighbours down.
+            val r = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; isBaselineAligned = false }
             for (j in 0 until columns) {
                 val cell = chunk.getOrNull(j) ?: View(context)
                 r.addView(cell, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {

@@ -10,7 +10,9 @@ import android.companion.BluetoothLeDeviceFilter
 import android.companion.CompanionDeviceManager
 import android.content.Intent
 import android.content.IntentSender
+import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -22,16 +24,20 @@ import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowInsets
+import android.view.WindowInsetsController
+import android.view.WindowManager
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
+import com.cvapp.drive.alert.Notify
 import com.cvapp.drive.house.Pairing
 import com.cvapp.drive.ui.Bubble
 import com.cvapp.drive.ui.EnginePage
 import com.cvapp.drive.ui.Host
 import com.cvapp.drive.ui.LivePage
+import com.cvapp.drive.ui.LiveSheet
 import com.cvapp.drive.ui.Look
 import com.cvapp.drive.ui.Page
 import com.cvapp.drive.ui.SettingsPage
@@ -44,9 +50,10 @@ import kotlin.concurrent.thread
 
 /*
  * The app's one window: the look's plain background, a page, and the bar of four tabs
- * at the bottom, as CVapp's screens sit on the house's look. Nothing here is
- * needed while driving: recording runs in DriveService and the notification
- * says what matters.
+ * at the bottom, as CVapp's screens sit on the house's look; sideways the bar stands
+ * at the left edge. Turning the phone rebuilds the pages in place, so an open trip or
+ * sheet stays open. Nothing here is needed while driving: recording runs in
+ * DriveService and the notifications say what matters.
  */
 class HomeActivity : Activity(), Host {
     override val activity: Activity get() = this
@@ -67,7 +74,10 @@ class HomeActivity : Activity(), Host {
     private val pageViews = mutableMapOf<Page, View>()
     private val tickers = mutableListOf<() -> Unit>()
     private var ticks = 0L
-    private var bottomInset = 0
+    private var bars = android.graphics.Insets.NONE
+    private var imeBottom = 0
+    private var screenKept = false
+    private val sideways get() = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
     private val tick = object : Runnable {
         override fun run() {
             stack.lastOrNull()?.tick(ticks)
@@ -93,21 +103,19 @@ class HomeActivity : Activity(), Host {
             elevation = ui.dp(6).toFloat()
         }
         root.addView(nav, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
-            Gravity.BOTTOM).apply { setMargins(ui.dp(12), 0, ui.dp(12), ui.dp(12)) })
+            Gravity.BOTTOM))
         root.setOnApplyWindowInsetsListener { _, insets ->
-            val bars = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
-            val ime = insets.getInsets(WindowInsets.Type.ime())
-            bottomInset = bars.bottom
-            content.setPadding(0, bars.top, 0, maxOf(ime.bottom, bars.bottom + ui.dp(84)))
-            (nav.layoutParams as FrameLayout.LayoutParams).bottomMargin = bars.bottom + ui.dp(12)
-            nav.visibility = if (ime.bottom > 0) View.GONE else View.VISIBLE
-            nav.requestLayout()
+            bars = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
+            imeBottom = insets.getInsets(WindowInsets.Type.ime()).bottom
+            placeNav()
             insets
         }
         setContentView(root)
+        applyScreen()
         buildNav()
         open(savedInstanceState?.getInt("tab") ?: 0)
         Bubble.paint(root, Look.current)
+        openFrom(intent)
         // New in 0.6 and of the same group as the one allowed at pairing: Android grants it without a word.
         if (granted(Manifest.permission.BLUETOOTH_CONNECT) && !Presence.mayScan(this))
             requestPermissions(arrayOf(Manifest.permission.BLUETOOTH_SCAN), 1)
@@ -117,6 +125,19 @@ class HomeActivity : Activity(), Host {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         pairFrom(intent)
+        openFrom(intent)
+    }
+
+    /** A tap on a warning opens its reading's last ten minutes; on a trouble code, the Engine tab. */
+    private fun openFrom(intent: Intent?) {
+        val what = intent?.getStringExtra(Notify.EXTRA_OPEN) ?: return
+        intent.removeExtra(Notify.EXTRA_OPEN)
+        if (what == Notify.OPEN_ENGINE) {
+            open(2)
+            return
+        }
+        if (tab != 0 || stack.size > 1) open(0)
+        content.post { LiveSheet.open(this, what) }
     }
 
     // A pairing link from CV Panel: cvdrive://pair?house=…&code=…. Any web page could open
@@ -189,16 +210,89 @@ class HomeActivity : Activity(), Host {
         super.onDestroy()
     }
 
+    // The screen.
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        buildNav()
+        placeNav()
+        rebuild()
+    }
+
+    /** The bar of tabs: along the bottom upright, at the left edge sideways, where the thumb is. */
+    private fun placeNav() {
+        if (full) {
+            // The night view: the whole screen is the page's.
+            nav.visibility = View.GONE
+            content.setPadding(0, 0, 0, 0)
+            return
+        }
+        val lp = nav.layoutParams as FrameLayout.LayoutParams
+        if (sideways) {
+            lp.width = ui.dp(RAIL_DP)
+            lp.height = ViewGroup.LayoutParams.WRAP_CONTENT
+            lp.gravity = Gravity.START or Gravity.CENTER_VERTICAL
+            lp.setMargins(bars.left + ui.dp(8), bars.top, 0, bars.bottom)
+            content.setPadding(bars.left + ui.dp(RAIL_DP + 12), bars.top, bars.right, maxOf(imeBottom, bars.bottom))
+        } else {
+            lp.width = ViewGroup.LayoutParams.MATCH_PARENT
+            lp.height = ViewGroup.LayoutParams.WRAP_CONTENT
+            lp.gravity = Gravity.BOTTOM
+            lp.setMargins(bars.left + ui.dp(12), 0, bars.right + ui.dp(12), bars.bottom + ui.dp(12))
+            content.setPadding(bars.left, bars.top, bars.right, maxOf(imeBottom, bars.bottom + ui.dp(84)))
+        }
+        nav.layoutParams = lp
+        nav.visibility = if (imeBottom > 0) View.GONE else View.VISIBLE
+    }
+
+    override fun applyScreen() {
+        requestedOrientation = when (drive.prefs.orientation) {
+            "upright" -> ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+            "sideways" -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+            else -> ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        }
+    }
+
+    private val full get() = stack.lastOrNull()?.fullScreen == true
+
+    /** A full-screen page hides Android's bars (a swipe from the edge shows them a moment) and the tabs. */
+    private fun screenMode() {
+        window.insetsController?.let {
+            if (full) {
+                it.systemBarsBehavior = WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                it.hide(WindowInsets.Type.systemBars())
+            } else {
+                it.show(WindowInsets.Type.systemBars())
+            }
+        }
+        if (!full) brightness(-1f)
+        placeNav()
+    }
+
+    override fun brightness(level: Float) {
+        window.attributes = window.attributes.apply {
+            screenBrightness = if (level < 0) WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE else level.coerceIn(0.01f, 1f)
+        }
+    }
+
+    override fun keepScreenOn(on: Boolean) {
+        if (on == screenKept) return
+        screenKept = on
+        if (on) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+    }
+
     // Pages.
 
     private fun buildNav() {
         nav.removeAllViews()
+        nav.orientation = if (sideways) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
         tabs.forEachIndexed { i, (name, icon, _) ->
             val on = i == tab
             val item = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
                 gravity = Gravity.CENTER_HORIZONTAL
-                setPadding(0, ui.dp(4), 0, ui.dp(4))
+                setPadding(0, ui.dp(if (sideways) 7 else 4), 0, ui.dp(if (sideways) 7 else 4))
                 isClickable = true
                 foreground = ui.ripple()
                 setOnClickListener { open(i) }
@@ -218,7 +312,8 @@ class HomeActivity : Activity(), Host {
             }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
                 topMargin = ui.dp(4)
             })
-            nav.addView(item, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            nav.addView(item, if (sideways) LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+                else LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         }
         Bubble.paint(nav, Look.current)
     }
@@ -243,6 +338,7 @@ class HomeActivity : Activity(), Host {
         val view = pageViews.getOrPut(page) { page.build().also { Bubble.paint(it, Look.current) } }
         content.removeAllViews()
         content.addView(view, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        screenMode()
     }
 
     override fun push(page: Page) {
@@ -271,13 +367,17 @@ class HomeActivity : Activity(), Host {
 
     override fun setLook(look: Look) {
         Look.save(this, look)
+        Bubble.paint(root, look)
+        buildNav()
+        rebuild()
+    }
+
+    /** Every page built again, in the new colours or for the screen turned; the settings page keeps its place. */
+    private fun rebuild() {
         val keep = stack.toList()
         keep.forEach { it.gone() }
         pageViews.clear()
-        Bubble.paint(root, look)
-        buildNav()
         stack.clear()
-        // A page is rebuilt in the new colours; the settings page keeps its place.
         val scroll = (content.getChildAt(0) as? android.widget.ScrollView)?.scrollY ?: 0
         stack += keep.map { if (it is SettingsPage) SettingsPage(this) else it }
         show()
@@ -375,6 +475,8 @@ class HomeActivity : Activity(), Host {
     companion object {
         private const val PAIR = 11
         private const val TICK_MS = 250L
+        /** The bar of tabs standing at the left edge, sideways. */
+        private const val RAIL_DP = 76
         /** Names OBD dongles advertise: Veepeak's VEEPEAK, and the usual others. */
         private val DONGLE_NAMES: Pattern =
             Pattern.compile("(?i).*(veepeak|obd|elm|v-?link|vgate|icar|kiwi|lelink|carista|konnwei|scan|ios-vlink).*")

@@ -116,6 +116,31 @@ class ObdTest {
         assertTrue("everything is read", TRUCK_PIDS.all { code -> counts.containsKey(Pids.forCode(code).name) })
     }
 
+    @Test
+    fun pollerReadsWhatTheScreenShowsEverySecond() {
+        var focus = emptySet<String>()
+        val poller = Poller(TRUCK_PIDS + 0x00) { focus }
+        var t = 0.0
+        fun coolantReadsIn(seconds: Int): Int {
+            var n = 0
+            repeat(16 * seconds) {
+                if (poller.next(t)?.name == "coolant_temp") n++
+                t += 1 / 16.0
+            }
+            return n
+        }
+        // At 16 single reads a second the truck's 42 PIDs cannot all keep their periods: each gets its share.
+        coolantReadsIn(30)
+        val alone = coolantReadsIn(32)
+        assertTrue("coolant alone: $alone in 32 s", alone in 1..5)
+        focus = setOf("coolant_temp")
+        val shown = coolantReadsIn(32)
+        assertTrue("shown, it comes far more often: $shown in 32 s", shown >= 12 && shown >= alone * 5)
+        focus = emptySet()
+        coolantReadsIn(10)
+        assertTrue("and slows again", coolantReadsIn(32) in 1..5)
+    }
+
     /** A session against the truck, in virtual time: key on, the engine idling, then the key off. */
     @OptIn(ExperimentalCoroutinesApi::class)
     @Test

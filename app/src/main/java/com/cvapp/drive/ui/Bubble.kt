@@ -59,8 +59,6 @@ object Bubble {
     private const val POPUP_RADIUS = 28f
     private const val SEP_RADIUS = 3f
     private const val SUB_ICON = 18f
-    /** The panel's --er: what removes or forgets. */
-    private const val DANGER = 0xFFF48B8B.toInt()
 
     fun paint(view: View, look: Look) {
         val context = view.context
@@ -91,11 +89,11 @@ object Bubble {
             }
             "danger" -> {
                 view.background = press(look, shape(context, look.well, SUB_RADIUS))
-                tint(view, DANGER)
+                tint(view, look.danger)
             }
             "danger-on" -> {
-                view.background = press(look, shape(context, Look.withAlpha(DANGER, 0.16f), SUB_RADIUS))
-                tint(view, DANGER)
+                view.background = press(look, shape(context, Look.withAlpha(look.danger, 0.16f), SUB_RADIUS))
+                tint(view, look.danger)
             }
             "sep" -> view.background = shape(context, look.accent2Line, SEP_RADIUS)
             "field" -> if (view is EditText) field(view, look)
@@ -118,6 +116,8 @@ object Bubble {
         }
         if (view is BubbleSwitch) view.look = look
         if (view is ChartView) view.look = look
+        if (view is GaugeView) view.look = look
+        if (view is SparkView) view.look = look
         if (view is RouteView) view.look = look
         if (view is ViewGroup) for (i in 0 until view.childCount) paint(view.getChildAt(i), look)
     }

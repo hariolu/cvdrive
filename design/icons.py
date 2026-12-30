@@ -22,7 +22,8 @@ ICONS = [
     "play", "stop", "check-circle-outline", "alert-outline", "information-outline", "road-variant", "car-info",
     "key-variant", "engine-off-outline", "fuel", "water-outline", "sine-wave", "pulse", "car-side", "identifier",
     "counter", "flag-checkered", "shield-check-outline", "image-filter-hdr", "delete-outline", "magnify",
-    "map-outline", "map-check-outline", "pause",
+    "map-outline", "map-check-outline", "pause", "screen-rotation", "weather-night", "bell-outline", "plus",
+    "swap-horizontal", "volume-high", "restore", "cellphone", "thermometer-alert", "brightness-5", "brightness-7",
 ]
 TOKEN = re.compile(r"[A-Za-z]|-?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?")
 

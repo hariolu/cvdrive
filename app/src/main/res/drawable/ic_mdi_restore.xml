@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- mdi-restore, Material Design Icons 7.4.47 (Pictogrammers, Apache 2.0). design/icons.py -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M 13 3 A 9 9 0 0 0 4 12 H 1 L 4.89 15.89 L 4.96 16.03 L 9 12 H 6 A 7 7 0 0 1 13 5 A 7 7 0 0 1 20 12 A 7 7 0 0 1 13 19 C 11.07 19 9.32 18.21 8.06 16.94 L 6.64 18.36 C 8.27 20 10.5 21 13 21 A 9 9 0 0 0 22 12 A 9 9 0 0 0 13 3 Z" />
+</vector>

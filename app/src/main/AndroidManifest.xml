@@ -49,8 +49,10 @@
         android:usesCleartextTraffic="true"
         tools:ignore="UnusedAttribute">
 
+        <!-- Turning the phone rebuilds the pages in place (HomeActivity.onConfigurationChanged). -->
         <activity
             android:name=".HomeActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden"
             android:exported="true"
             android:launchMode="singleTask">
             <!-- CV Panel → Car Trips → Vehicles → Add a phone: the house's address and a code. -->

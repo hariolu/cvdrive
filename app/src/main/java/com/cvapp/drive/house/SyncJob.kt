@@ -8,6 +8,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.util.Log
 import com.cvapp.drive.LauncherIcon
+import com.cvapp.drive.alert.Notify
 import com.cvapp.drive.drive
 import com.cvapp.drive.trip.SEALED
 import java.text.SimpleDateFormat
@@ -68,6 +69,7 @@ class SyncJob : JobService() {
                 return true
             }
             var left = false
+            var taken = 0
             for (trip in waiting) {
                 val id = trip.getString("id")
                 val sent = try {
@@ -76,10 +78,14 @@ class SyncJob : JobService() {
                     Log.w(TAG, "upload $id: ${e.message}")
                     false
                 }
-                if (sent) app.store.markSynced(id, hello.optString("house")) else left = true
+                if (sent) {
+                    app.store.markSynced(id, hello.optString("house"))
+                    taken++
+                } else left = true
                 app.journal.note("trip $id " + if (sent) "handed over" else "not taken")
             }
             LauncherIcon.refresh(context)
+            Notify.sent(context, taken)
             prefs.lastSync = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).format(Date()) +
                 if (left) " (some left)" else ""
             return left || app.recorder.active

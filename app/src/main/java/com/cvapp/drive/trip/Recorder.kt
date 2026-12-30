@@ -60,6 +60,8 @@ class Recorder(private val store: TripStore, private val holdSeconds: Double = H
     var journal: (() -> String)? = null
     /** Called whenever a trip is sealed, with its state. */
     var onSealed: ((org.json.JSONObject) -> Unit)? = null
+    /** Called with the stored codes each time the ECU's codes are read. */
+    var onCodes: ((List<String>) -> Unit)? = null
 
     @Synchronized
     override fun value(name: String, value: Double?) {
@@ -138,7 +140,10 @@ class Recorder(private val store: TripStore, private val holdSeconds: Double = H
         live.stored = stored
         live.pending = pending
         live.permanent = permanent
+        onCodes?.invoke(stored)
     }
+
+    override fun focus(): Set<String> = live.focused()
 
     override fun identity(vin: String, protocol: String) {
         if (vin.isNotEmpty()) live.vin = vin

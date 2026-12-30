@@ -25,6 +25,8 @@ interface ObdSink {
     fun pid(code: Int, name: String, value: Double?, unit: String, hex: String) {}
     fun codes(stored: List<String>, pending: List<String>, permanent: List<String>) {}
     fun identity(vin: String, protocol: String) {}
+    /** The readings a screen shows now, read at least once a second while it does. */
+    fun focus(): Set<String> = emptySet()
 }
 
 /** What a run learns about the truck and the dongle, kept for the next run. */
@@ -143,7 +145,7 @@ class ObdSession(
     }
 
     private suspend fun poll(elm: Elm327, supported: Set<Int>) {
-        val poller = Poller(supported)
+        val poller = Poller(supported) { focusedPids(sink.focus()) }
         val started = clock()
         var lastAnswer = started
         val inventoryAt = started + INVENTORY_AFTER_S
@@ -216,6 +218,20 @@ class ObdSession(
             if (wait > 0) delay((wait * 1000).toLong())
         }
     }
+}
+
+/** A screen's readings as the PIDs that give them: the battery is PID 42, the economy comes of speed and air flow. */
+private val FROM_PIDS = mapOf("battery_voltage" to listOf("control_module_voltage"), "mpg_instant" to listOf("speed", "maf"))
+private var lastFocus: Set<String> = emptySet()
+private var lastPids: Set<String> = emptySet()
+
+@Synchronized
+private fun focusedPids(names: Set<String>): Set<String> {
+    if (names !== lastFocus) {
+        lastFocus = names
+        lastPids = names.flatMap { FROM_PIDS[it] ?: listOf(it) }.toSet()
+    }
+    return lastPids
 }
 
 /** For callers that want to tell a cancelled session from a broken one. */

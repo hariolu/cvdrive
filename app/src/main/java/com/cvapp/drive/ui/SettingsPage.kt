@@ -1,7 +1,9 @@
 package com.cvapp.drive.ui
 
+import android.content.Intent
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
+import android.provider.Settings
 import android.text.InputType
 import android.view.Gravity
 import android.view.View
@@ -13,13 +15,15 @@ import android.widget.TextView
 import com.cvapp.drive.BuildConfig
 import com.cvapp.drive.DriveService
 import com.cvapp.drive.R
+import com.cvapp.drive.alert.Notify
+import com.cvapp.drive.alert.Rule
 import com.cvapp.drive.drive
 import com.cvapp.drive.house.Pairing
 import com.cvapp.drive.house.SyncJob
 import com.cvapp.drive.trip.OPEN
 import kotlin.concurrent.thread
 
-/* The dongle, what Android must allow, the look, the house, the maps. */
+/* The dongle, what Android must allow, the warnings and notices, the screen, the look, the house, the maps. */
 class SettingsPage(host: Host) : Page(host) {
     private val maps = MapsCard(this)
     private lateinit var dongle: TextView
@@ -62,6 +66,16 @@ class SettingsPage(host: Host) : Page(host) {
         column.addView(ui.section("Permissions", R.drawable.ic_mdi_shield_check_outline))
         permissions = ui.card()
         column.addView(permissions, ui.gap(6))
+
+        // What rings, and what only tells.
+        column.addView(ui.section("Warnings", R.drawable.ic_mdi_alert_outline))
+        column.addView(warningsCard(), ui.gap(6))
+        column.addView(ui.section("Notices", R.drawable.ic_mdi_bell_outline))
+        column.addView(noticesCard(), ui.gap(6))
+
+        // The screen.
+        column.addView(ui.section("Screen", R.drawable.ic_mdi_cellphone))
+        column.addView(screenCard(), ui.gap(6))
 
         // The look.
         column.addView(ui.section("Look", R.drawable.ic_mdi_palette_outline))
@@ -153,6 +167,124 @@ class SettingsPage(host: Host) : Page(host) {
         card.addView(ui.grid(Look.SHADES.map { s ->
             ui.sub(s.name, on = s.id == look.shade.id) { host.setLook(Look.of(look.family.id, s.id)) }
         }, columns = 4, gap = 6), ui.gap(8))
+        return card
+    }
+
+    /** A row that switches something: icon, name, a line under it, the switch; a tap anywhere on it switches. */
+    private fun switchRow(icon: Int, name: String, line: String, on: Boolean, change: (Boolean) -> Unit): Pair<LinearLayout, TextView> {
+        val (row, _, sub) = ui.row(icon, name, line)
+        val switch = BubbleSwitch(context).apply {
+            setChecked(on)
+            setOnCheckedChangeListener(change)
+            contentDescription = name
+        }
+        row.addView(switch, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        row.isClickable = true
+        row.foreground = ui.ripple()
+        row.setOnClickListener { switch.toggle() }
+        return row to sub
+    }
+
+    private fun warningsCard(): View {
+        val prefs = context.drive.prefs
+        val card = ui.card()
+        for (rule in Rule.values()) {
+            val icon = when (rule) {
+                Rule.COOLANT -> R.drawable.ic_mdi_thermometer_alert
+                Rule.CHARGING -> R.drawable.ic_mdi_car_battery
+                Rule.FUEL -> R.drawable.ic_mdi_gas_station
+            }
+            fun line(v: Double) = "${rule.reading} ${rule.past(v)}" + when (rule) {
+                Rule.COOLANT -> " for 5 s, engine running"
+                Rule.CHARGING -> " for 20 s, engine running"
+                Rule.FUEL -> ", a minute's average"
+            }
+            val (row, sub) = switchRow(icon, rule.title, line(prefs.rule(rule).line), prefs.rule(rule).on) { on ->
+                prefs.setRule(rule, prefs.rule(rule).copy(on = on))
+                if (!on) Notify.clear(context, rule)
+            }
+            card.addView(row)
+            // The line, with − and +.
+            val stepper = ui.horizontal().apply { setPadding(ui.dp(48), 0, 0, ui.dp(6)) }
+            val value = ui.text(16f, "text", ui.semibold, rule.format(prefs.rule(rule).line)).apply { gravity = Gravity.CENTER }
+            fun move(by: Double) {
+                val set = prefs.rule(rule)
+                val next = rule.clamp(set.line + by)
+                prefs.setRule(rule, set.copy(line = next))
+                value.text = rule.format(next)
+                sub.text = line(next)
+            }
+            stepper.addView(ui.sub("−") { move(-rule.step) }, LinearLayout.LayoutParams(ui.dp(52), ViewGroup.LayoutParams.WRAP_CONTENT))
+            stepper.addView(value, LinearLayout.LayoutParams(ui.dp(96), ViewGroup.LayoutParams.WRAP_CONTENT))
+            stepper.addView(ui.sub("+") { move(rule.step) }, LinearLayout.LayoutParams(ui.dp(52), ViewGroup.LayoutParams.WRAP_CONTENT))
+            card.addView(stepper)
+            card.addView(ui.separator())
+        }
+        card.addView(switchRow(R.drawable.ic_mdi_car_wrench, "Check engine", "A trouble code the ECU had not stored before",
+            prefs.codesOn) { prefs.codesOn = it }.first)
+        card.addView(ui.text(12.5f, "faint", ui.regular,
+            "Warnings sound as alarms with the sensor alert, so they are heard on a phone set to vibrate. Each rings once a " +
+                "trip, and again if it gets worse; the notification follows the reading while it lasts."), ui.gap(8))
+        return card
+    }
+
+    private fun noticesCard(): View {
+        val prefs = context.drive.prefs
+        val card = ui.card()
+        for (notice in Notify.Notice.values()) {
+            val icon = when (notice) {
+                Notify.Notice.CONNECTED -> R.drawable.ic_mdi_bluetooth_connect
+                Notify.Notice.LOST -> R.drawable.ic_mdi_bluetooth_off
+                Notify.Notice.SAVED -> R.drawable.ic_mdi_flag_checkered
+                Notify.Notice.SENT -> R.drawable.ic_mdi_home_assistant
+            }
+            card.addView(switchRow(icon, notice.title, notice.line, prefs.notice(notice)) { prefs.setNotice(notice, it) }.first)
+        }
+        card.addView(ui.grid(listOf(
+            ui.sub("Hear a warning", R.drawable.ic_mdi_volume_high) { test(true) },
+            ui.sub("Hear a notice", R.drawable.ic_mdi_volume_high) { test(false) },
+        ), columns = 2, gap = 8), ui.gap(10))
+        card.addView(ui.text(13f, "accent", ui.semibold, "Sounds, banners and Do Not Disturb: Android's settings").apply {
+            setPadding(0, ui.dp(12), 0, ui.dp(4))
+            setOnClickListener {
+                context.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                    .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName))
+            }
+        })
+        return card
+    }
+
+    private fun test(warning: Boolean) {
+        if (Build.VERSION.SDK_INT >= 33 &&
+            context.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            host.toast("Allow notifications first, under Permissions")
+            return
+        }
+        Notify.test(context, warning)
+    }
+
+    private fun screenCard(): View {
+        val prefs = context.drive.prefs
+        val card = ui.card()
+        card.addView(ui.text(13f, "muted", ui.medium, "Turn the screen"))
+        val choices = listOf("phone" to "Auto", "upright" to "Upright", "sideways" to "Sideways")
+        val subs = mutableListOf<TextView>()
+        choices.forEach { (key, label) ->
+            subs += ui.sub(label, on = prefs.orientation == key) {
+                prefs.orientation = key
+                host.applyScreen()
+                subs.forEachIndexed { i, b ->
+                    b.tag = if (choices[i].first == key) "sub-on" else "sub"
+                    Bubble.paint(b, Look.current)
+                }
+            }
+        }
+        card.addView(ui.grid(subs, columns = 3, gap = 6), ui.gap(8))
+        card.addView(ui.text(12.5f, "faint", ui.regular,
+            "Auto follows Android's auto-rotate. The Drive tab's turn button goes between upright and sideways."), ui.gap(8))
+        card.addView(ui.separator())
+        card.addView(switchRow(R.drawable.ic_mdi_cellphone, "Keep the screen on", "While Drive or the night view is shown and the ECU answers",
+            prefs.keepScreenOn) { prefs.keepScreenOn = it }.first)
         return card
     }
 
