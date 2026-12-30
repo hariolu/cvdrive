@@ -19,8 +19,8 @@ interface Host {
     fun push(page: Page)
     fun back()
     fun toast(text: String)
-    /** Android's pairing sheet: dongle-like names only, or every Bluetooth LE device. */
-    fun pair(everything: Boolean)
+    /** Android's pairing sheet for [vehicleId]'s adapter: OBD-like names only, or every Bluetooth LE device. */
+    fun pair(vehicleId: String, everything: Boolean)
     fun askPermissions()
     fun permissions(): List<Pair<String, Boolean>>
     fun setLook(look: Look)
@@ -41,8 +41,11 @@ abstract class Page(val host: Host) {
 
     abstract fun build(): View
 
-    /** The page has the whole screen: no tabs, no Android bars (the night view). */
+    /** The page has the whole screen: no tabs (the night view, the map). */
     open val fullScreen: Boolean get() = false
+
+    /** And Android's bars hidden too (the night view); the map keeps them. */
+    open val hidesBars: Boolean get() = fullScreen
 
     /** Four times a second while the page is on screen; [n] counts the ticks. */
     open fun tick(n: Long) {}

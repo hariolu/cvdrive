@@ -13,14 +13,14 @@ object Readings {
         val ui = host.ui
         val offered = (Channels.names + live.names()).toSet() - (if (instead == null) shown.toSet() else setOf(instead))
         lateinit var dialog: Dialog
-        dialog = ui.sheet(host.activity, if (instead == null) "Add a reading" else "Instead of ${Channels.of(instead).label}") { column ->
+        dialog = ui.sheet(host.activity, if (instead == null) "Add gauge" else "Replace ${Channels.of(instead).label}") { column ->
             if (note != null) column.addView(ui.text(13f, "muted", ui.regular, note), ui.gap(6))
             for ((group, channels) in Channels.grouped(offered)) {
                 column.addView(ui.section(group.label, group.icon))
                 val card = ui.card()
                 for (c in channels) {
                     val value = c.withUnit(live.now(c.name, Live.freshFor(c.name)))
-                    card.addView(ui.row(c.icon, c.label, if (c.name in shown) "$value · shown" else value) {
+                    card.addView(ui.row(c.icon, c.label, if (c.name in shown) "$value · on screen" else value) {
                         dialog.dismiss()
                         chosen(c.name)
                     }.first)

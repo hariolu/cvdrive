@@ -25,13 +25,22 @@ import android.util.Log
 object Presence {
     private const val TAG = "CVDrive"
 
-    /** Ask Android to watch for the dongle; it remembers until told otherwise. */
+    /** Ask Android to watch for every vehicle's adapter; it remembers until told otherwise. */
     fun watch(context: Context) {
-        val address = dongle(context) ?: return
-        runCatching {
+        for (address in dongles(context)) runCatching {
             @Suppress("DEPRECATION")
             context.getSystemService(CompanionDeviceManager::class.java).startObservingDevicePresence(address)
         }.onFailure { Log.w(TAG, "observing the dongle: ${it.message}") }
+    }
+
+    /** An adapter taken off its vehicle: Android stops watching for it and forgets the pairing. */
+    fun forget(context: Context, address: String?, associationId: Int) {
+        val cdm = context.getSystemService(CompanionDeviceManager::class.java)
+        if (address != null) runCatching {
+            @Suppress("DEPRECATION")
+            cdm.stopObservingDevicePresence(address)
+        }
+        if (associationId >= 0 && android.os.Build.VERSION.SDK_INT >= 33) runCatching { cdm.disassociate(associationId) }
     }
 
     fun mayScan(context: Context) =
@@ -40,7 +49,7 @@ object Presence {
     /** The service is going: wake it at the dongle's first advertisement. */
     @SuppressLint("MissingPermission") // mayScan
     fun standWatch(context: Context) {
-        val address = dongle(context) ?: return
+        val addresses = dongles(context).ifEmpty { return }
         if (!mayScan(context)) return context.drive.journal.note("no watch of its own: Nearby devices not allowed in full")
         val scanner = context.getSystemService(BluetoothManager::class.java)?.adapter?.bluetoothLeScanner ?: return
         val settings = ScanSettings.Builder()
@@ -48,7 +57,7 @@ object Presence {
             .setScanMode(ScanSettings.SCAN_MODE_LOW_POWER)
             .build()
         val answer = runCatching {
-            scanner.startScan(listOf(ScanFilter.Builder().setDeviceAddress(address).build()), settings, heard(context))
+            scanner.startScan(addresses.map { ScanFilter.Builder().setDeviceAddress(it).build() }, settings, heard(context))
         }.getOrElse { Log.w(TAG, "own watch: ${it.message}"); -1 }
         context.drive.journal.note("on watch" + if (answer == 0) "" else ": refused ($answer)")
     }
@@ -61,8 +70,8 @@ object Presence {
         }
     }
 
-    private fun dongle(context: Context): String? =
-        context.drive.prefs.let { if (it.dongleKind == "ble") it.dongleAddress else null }
+    private fun dongles(context: Context): List<String> =
+        context.drive.prefs.vehicles.filter { it.adapterKind == "ble" }.mapNotNull { it.adapterAddress }
 
     /** Mutable, because Bluetooth writes what it heard into it; explicit, so it can only come here. */
     private fun heard(context: Context): PendingIntent = PendingIntent.getBroadcast(
@@ -74,7 +83,10 @@ class DongleHeard : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         context.drive.journal.note("own watch: dongle in reach")
         Presence.standDown(context)
-        runCatching { DriveService.send(context, DriveService.ACTION_PRESENT) }
+        @Suppress("DEPRECATION")
+        val address = intent.getParcelableArrayListExtra<android.bluetooth.le.ScanResult>(
+            android.bluetooth.le.BluetoothLeScanner.EXTRA_LIST_SCAN_RESULT)?.firstOrNull()?.device?.address
+        runCatching { DriveService.send(context, DriveService.ACTION_PRESENT, address) }
             .onFailure { context.drive.journal.note("start refused: ${it.message}") }
     }
 }

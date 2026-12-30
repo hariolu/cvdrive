@@ -14,10 +14,10 @@ import com.cvapp.drive.trip.PidRow
 import java.util.Locale
 
 /*
- * Everything the ECU says: who it is, its trouble
- * codes, and every parameter it answers by the parts of the car, with its value (what
- * it means, where the number says nothing) and the bytes it came in.
- * Read-only: CVDrive never clears a code or sends anything that changes the truck.
+ * Diagnostics: everything the ECU says: who it is, its trouble codes, and every
+ * parameter it answers by the parts of the car, with its value (what it means, where
+ * the number says nothing) and the bytes it came in. Read-only: CVDrive never clears a
+ * code or sends anything that changes the vehicle.
  */
 class EnginePage(host: Host) : Page(host) {
     private val live get() = context.drive.recorder.live
@@ -31,7 +31,7 @@ class EnginePage(host: Host) : Page(host) {
 
     override fun build(): View {
         subtitle = ui.text(14f, "muted", ui.regular, "")
-        val (scroll, column) = ui.page("Engine", subtitle)
+        val (scroll, column) = ui.page("Diagnostics", subtitle)
 
         identity = ui.card()
         column.addView(identity, ui.gap(16))
@@ -40,10 +40,10 @@ class EnginePage(host: Host) : Page(host) {
         codes = ui.card()
         column.addView(codes, ui.gap(6))
 
-        column.addView(ui.section("All data", R.drawable.ic_mdi_format_list_bulleted))
+        column.addView(ui.section("Live data", R.drawable.ic_mdi_format_list_bulleted))
         search = EditText(context).apply {
             tag = "field"
-            hint = "Find a reading"
+            hint = "Search sensors"
             textSize = 15f
             typeface = ui.regular
             inputType = InputType.TYPE_CLASS_TEXT
@@ -67,10 +67,11 @@ class EnginePage(host: Host) : Page(host) {
         if (n % 4 != 0L) return
         val s = context.drive.recorder.state.value
         val count = live.pids.size
+        val vehicle = context.drive.prefs.current.title
         subtitle.text = when {
-            count > 0 -> "$count readings" + (s.readsPerS?.let { " · %.1f a second".format(it) } ?: "")
-            s.dongle == "connected" || s.dongle == "no-ecu" -> "Connected · waiting for the ECU"
-            else -> "Not connected: shows what the ECU says while it answers"
+            count > 0 -> "$vehicle · $count sensors" + (s.readsPerS?.let { " · %.1f readings/s".format(it) } ?: "")
+            s.dongle == "connected" || s.dongle == "no-ecu" -> "$vehicle · connected, ignition off"
+            else -> "$vehicle · not connected"
         }
         if (n % 8 == 0L) {
             fillIdentity()
@@ -85,22 +86,46 @@ class EnginePage(host: Host) : Page(host) {
         val vin = live.vin.ifEmpty { prefs.vin }
         val lines = listOf(
             Triple(R.drawable.ic_mdi_identifier, "VIN", vin.ifEmpty { "Not read yet" }),
-            Triple(R.drawable.ic_mdi_swap_vertical, "Protocol", live.protocol.ifEmpty { prefs.protocol ?: "Found on the first connection" }),
-            Triple(R.drawable.ic_mdi_bluetooth, "Dongle",
-                if (prefs.dongleKind == "tcp") "Test dongle · ${prefs.tcpAddress}"
+            Triple(R.drawable.ic_mdi_swap_vertical, "OBD protocol",
+                protocolName(live.protocol.ifEmpty { prefs.protocol ?: "" }).ifEmpty { "Detected on first connection" }),
+            Triple(Connection.icons(prefs.dongleKind).plain, "OBD adapter",
+                if (prefs.dongleKind == "tcp") "Test adapter · ${prefs.tcpAddress}"
                 else listOfNotNull(prefs.dongleName.ifEmpty { null }, prefs.dongleAddress).joinToString(" · ").ifEmpty { "Not paired" }),
-            Triple(R.drawable.ic_mdi_car_battery, "Voltage at the dongle",
+            Triple(R.drawable.ic_mdi_car_battery, "Adapter voltage",
                 Channels.of("dongle_voltage").withUnit(live.now("dongle_voltage", 60.0))),
         )
         for ((icon, name, value) in lines) identity.addView(ui.row(icon, value, name).first)
         Bubble.paint(identity, Look.current)
     }
 
+    /** ELM327's protocol number ("6", or "A6" when found by itself) in the standard's words; its description tidied. */
+    private fun protocolName(raw: String): String {
+        val code = raw.trim().uppercase(Locale.US).removePrefix("A")
+        return when (code) {
+            "" -> ""
+            "1" -> "SAE J1850 PWM"
+            "2" -> "SAE J1850 VPW"
+            "3" -> "ISO 9141-2"
+            "4" -> "ISO 14230-4 KWP (slow init)"
+            "5" -> "ISO 14230-4 KWP (fast init)"
+            "6" -> "ISO 15765-4 CAN (11-bit, 500 kbps)"
+            "7" -> "ISO 15765-4 CAN (29-bit, 500 kbps)"
+            "8" -> "ISO 15765-4 CAN (11-bit, 250 kbps)"
+            "9" -> "ISO 15765-4 CAN (29-bit, 250 kbps)"
+            "A" -> "SAE J1939 CAN"
+            // The adapter's own words, as ATDP gives them: "AUTO, ISO 15765-4 (CAN 11/500)".
+            else -> raw.trim().removePrefix("AUTO, ").removePrefix("AUTO,").trim()
+        }
+    }
+
     private fun fillCodes() {
         codes.removeAllViews()
         val any = live.pids.isNotEmpty()
         val groups = listOf("Stored" to live.stored, "Pending" to live.pending, "Permanent" to live.permanent)
-        for ((name, list) in groups) {
+        if (!any && groups.all { it.second.isEmpty() }) {
+            codes.addView(ui.row(R.drawable.ic_mdi_information_outline, "Not read yet",
+                "Read when the vehicle is connected with the ignition on").first)
+        } else for ((name, list) in groups) {
             val value = when {
                 list.isNotEmpty() -> list.joinToString("  ")
                 any -> "None"
@@ -110,7 +135,7 @@ class EnginePage(host: Host) : Page(host) {
             codes.addView(ui.row(icon, value, name).first)
         }
         codes.addView(ui.text(12.5f, "faint", ui.regular,
-            "Read when the engine starts and every few minutes. CVDrive only reads them: clearing a code is a job for a scan tool."),
+            "Read at engine start and every 5 minutes. CVDrive only reads codes, it never clears them."),
             ui.gap(6))
         Bubble.paint(codes, Look.current)
     }
@@ -128,7 +153,7 @@ class EnginePage(host: Host) : Page(host) {
             if (all.isEmpty()) {
                 val card = ui.card()
                 card.addView(ui.text(13.5f, "muted", ui.regular,
-                    if (find.isEmpty()) "Nothing read yet: the list fills when the ECU answers." else "No reading by that name."))
+                    if (find.isEmpty()) "No data yet. It appears when the vehicle is connected with the ignition on." else "No matching sensors."))
                 list.addView(card, ui.gap(8))
             }
             for ((group, channels) in Channels.grouped(all.keys)) {

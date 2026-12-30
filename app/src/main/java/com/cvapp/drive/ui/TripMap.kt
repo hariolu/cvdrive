@@ -31,7 +31,12 @@ import kotlin.math.cos
  * from the phone's own map only (MapTiles): nothing is fetched while a trip is shown.
  * Its MapView lives as long as the page; destroy() when the page goes.
  */
-class TripMap(context: Context, private val track: Track, private val cursor: CursorBus) : FrameLayout(context) {
+class TripMap(context: Context, private val track: Track, private val cursor: CursorBus,
+              private val heightDp: Int? = 300, round: Boolean = true) : FrameLayout(context) {
+    /** While true the camera keeps the cursor's dot in view: the full-screen map while the trip plays. */
+    var follow = false
+    /** Room kept around the route when it is fitted, dp: left, top, right, bottom (the full-screen map's panels cover some). */
+    var fitInsets = intArrayOf(28, 28, 28, 28)
     private val look = Look.current
     private val density = resources.displayMetrics.density
     private val map: MapView
@@ -48,11 +53,13 @@ class TripMap(context: Context, private val track: Track, private val cursor: Cu
             .attributionEnabled(false) // the card says © OpenStreetMap under the map
             .logoEnabled(false)
         // Rounded as the charts' cards are (the map is a TextureView: it clips).
-        outlineProvider = object : android.view.ViewOutlineProvider() {
-            override fun getOutline(view: View, outline: android.graphics.Outline) =
-                outline.setRoundRect(0, 0, view.width, view.height, 12 * density)
+        if (round) {
+            outlineProvider = object : android.view.ViewOutlineProvider() {
+                override fun getOutline(view: View, outline: android.graphics.Outline) =
+                    outline.setRoundRect(0, 0, view.width, view.height, 12 * density)
+            }
+            clipToOutline = true
         }
-        clipToOutline = true
         map = MapView(context, options)
         map.onCreate(null)
         addView(map, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
@@ -86,7 +93,8 @@ class TripMap(context: Context, private val track: Track, private val cursor: Cu
     }
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-        super.onMeasure(widthMeasureSpec, MeasureSpec.makeMeasureSpec((300 * density).toInt(), MeasureSpec.EXACTLY))
+        if (heightDp == null) super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+        else super.onMeasure(widthMeasureSpec, MeasureSpec.makeMeasureSpec((heightDp * density).toInt(), MeasureSpec.EXACTLY))
     }
 
     // A finger on the map moves the map, not the page around it.
@@ -173,15 +181,30 @@ class TripMap(context: Context, private val track: Track, private val cursor: Cu
             return
         }
         val bounds = LatLngBounds.from(n, e, s, w)
-        m.moveCamera(CameraUpdateFactory.newLatLngBounds(bounds, (28 * density).toInt()))
+        val px = fitInsets.map { (it * density).toInt() }
+        m.moveCamera(CameraUpdateFactory.newLatLngBounds(bounds, px[0], px[1], px[2], px[3]))
     }
 
     private fun moveCursor(at: Double?) {
-        val style = ready?.style ?: return
+        val m = ready ?: return
+        val style = m.style ?: return
         val source = style.getSourceAs<GeoJsonSource>("cursor") ?: return
         val i = if (at == null) -1 else track.indexAt(at)
-        if (i < 0) source.setGeoJson(FeatureCollection.fromFeatures(emptyList()))
-        else source.setGeoJson(Point.fromLngLat(track.lon[i], track.lat[i]))
+        if (i < 0) {
+            source.setGeoJson(FeatureCollection.fromFeatures(emptyList()))
+            return
+        }
+        source.setGeoJson(Point.fromLngLat(track.lon[i], track.lat[i]))
+        if (follow) keepInView(m, LatLng(track.lat[i], track.lon[i]))
+    }
+
+    /** The dot leaving the middle of the map: the map slides to bring it back to the centre. */
+    private fun keepInView(m: MapLibreMap, at: LatLng) {
+        val p = m.projection.toScreenLocation(at)
+        val marginX = width * 0.2f
+        val marginY = height * 0.2f
+        if (p.x in marginX..(width - marginX) && p.y in marginY..(height - marginY)) return
+        m.easeCamera(CameraUpdateFactory.newLatLng(at), 400)
     }
 
     /** The cursor to the point of the route nearest the tap, if the tap was near the route. */

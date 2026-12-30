@@ -6,6 +6,9 @@ import com.cvapp.drive.alert.Rule
 import com.cvapp.drive.alert.Setting
 import com.cvapp.drive.obd.ObdMemory
 import com.cvapp.drive.update.Release
+import com.cvapp.drive.vehicle.Defaults
+import com.cvapp.drive.vehicle.Limit
+import com.cvapp.drive.vehicle.Vehicle
 
 /**
  * Everything CVDrive keeps between runs, in its private preferences.
@@ -16,36 +19,147 @@ import com.cvapp.drive.update.Release
 class Prefs(context: Context) : ObdMemory {
     private val p = context.applicationContext.getSharedPreferences("cvdrive", Context.MODE_PRIVATE)
 
-    /** The associated dongle's Bluetooth address, upper case, or null before pairing. */
+    // Vehicles (vehicle/): every one with its adapter and limits; the app connects to the current one.
+
+    private val lock = Any()
+    private var cache: MutableList<Vehicle>? = null
+
+    /** Told when the current vehicle's VIN is read for the first time or changes: it is identified then. */
+    var onVin: ((Vehicle) -> Unit)? = null
+
+    private fun load(): MutableList<Vehicle> {
+        cache?.let { return it }
+        var list = Vehicle.listFromJson(p.getString("vehicles", null)).toMutableList()
+        if (list.isEmpty()) {
+            list = mutableListOf(migrate())
+            p.edit().putString("vehicles", Vehicle.listToJson(list)).putString("vehicle_current", list[0].id).apply()
+        }
+        cache = list
+        return list
+    }
+
+    private fun save() {
+        val list = cache ?: return
+        p.edit().putString("vehicles", Vehicle.listToJson(list)).apply()
+    }
+
+    /** Before 0.8 the one dongle, the VIN and the warnings were kept loose: they become the first vehicle. */
+    private fun migrate(): Vehicle = Vehicle(newId()).apply {
+        adapterAddress = p.getString("dongle_address", null)
+        adapterKind = p.getString("dongle_kind", "ble") ?: "ble"
+        tcpAddress = p.getString("tcp_address", "") ?: ""
+        adapterName = p.getString("dongle_name", "") ?: ""
+        associationId = p.getInt("association_id", -1)
+        protocol = p.getString("obd_protocol", null)
+        vin = p.getString("vin", "") ?: ""
+        for (rule in Rule.values()) {
+            // Written only once changed in Settings: those were the driver's own.
+            val line = p.getString("warn_${rule.key}_line", null)?.toDoubleOrNull()
+            if (line != null || p.contains("warn_${rule.key}")) {
+                limits[rule.key] = Limit(p.getBoolean("warn_${rule.key}", true), line ?: rule.default, custom = true)
+            }
+        }
+        codesOn = p.getBoolean("warn_codes", true)
+        knownCodes = p.getString("known_codes", "")!!.split(",").filter { it.isNotEmpty() }.toSet()
+    }
+
+    private fun newId() = "v" + java.lang.Long.toString(System.currentTimeMillis(), 36) +
+        java.lang.Integer.toString((Math.random() * 1296).toInt(), 36)
+
+    val vehicles: List<Vehicle> get() = synchronized(lock) { load().toList() }
+
+    /** The vehicle the app connects to and shows. */
+    val current: Vehicle
+        get() = synchronized(lock) {
+            val all = load()
+            val id = p.getString("vehicle_current", null)
+            all.firstOrNull { it.id == id } ?: all.first()
+        }
+
+    fun vehicle(id: String?): Vehicle? = synchronized(lock) { load().firstOrNull { it.id == id } }
+
+    fun select(id: String) = synchronized(lock) {
+        if (load().any { it.id == id }) p.edit().putString("vehicle_current", id).apply()
+    }
+
+    /** Changes a vehicle (the current one by default) and keeps it. */
+    fun edit(id: String = current.id, change: (Vehicle) -> Unit) = synchronized(lock) {
+        load().firstOrNull { it.id == id }?.let(change)
+        save()
+    }
+
+    fun addVehicle(): Vehicle = synchronized(lock) {
+        val v = Vehicle(newId())
+        load() += v
+        save()
+        v
+    }
+
+    /** The last one is never removed: it is emptied instead. */
+    fun removeVehicle(id: String) = synchronized(lock) {
+        val all = load()
+        if (all.size <= 1) {
+            all[0] = Vehicle(newId())
+            p.edit().putString("vehicle_current", all[0].id).apply()
+        } else {
+            all.removeAll { it.id == id }
+            if (p.getString("vehicle_current", null) == id) p.edit().putString("vehicle_current", all[0].id).apply()
+        }
+        save()
+    }
+
+    /** The vehicle a trip was recorded in: by its tag, by its VIN, or the first (trips older than 0.8). */
+    fun vehicleOf(trip: org.json.JSONObject): Vehicle = synchronized(lock) {
+        val all = load()
+        all.firstOrNull { it.id == trip.optString("vehicle") }
+            ?: trip.optString("vin").takeIf { it.isNotEmpty() }?.let { vin -> all.firstOrNull { it.vin == vin } }
+            ?: all.first()
+    }
+
+    /** The vehicle whose adapter has this Bluetooth address. */
+    fun vehicleWithAdapter(address: String?): Vehicle? = synchronized(lock) {
+        address?.let { a -> load().firstOrNull { it.adapterAddress.equals(a, ignoreCase = true) } }
+    }
+
+    /** Make, model and year looked up online by VIN (NHTSA). */
+    var lookupOnline: Boolean
+        get() = p.getBoolean("lookup_online", true)
+        set(v) = p.edit().putBoolean("lookup_online", v).apply()
+
+    // The current vehicle's adapter and what the ECU said, as the service and the OBD session use them.
+
     var dongleAddress: String?
-        get() = p.getString("dongle_address", null)
-        set(v) = p.edit().putString("dongle_address", v).apply()
+        get() = current.adapterAddress
+        set(v) = edit { it.adapterAddress = v }
 
     /** "ble", or "tcp" for a Wi-Fi dongle or the test truck: then [tcpAddress] is the dongle. */
     var dongleKind: String
-        get() = p.getString("dongle_kind", "ble") ?: "ble"
-        set(v) = p.edit().putString("dongle_kind", v).apply()
+        get() = current.adapterKind
+        set(v) = edit { it.adapterKind = v }
 
     var tcpAddress: String
-        get() = p.getString("tcp_address", "") ?: ""
-        set(v) = p.edit().putString("tcp_address", v.trim()).apply()
+        get() = current.tcpAddress
+        set(v) = edit { it.tcpAddress = v.trim() }
 
     var dongleName: String
-        get() = p.getString("dongle_name", "") ?: ""
-        set(v) = p.edit().putString("dongle_name", v).apply()
+        get() = current.adapterName
+        set(v) = edit { it.adapterName = v }
 
-    /** CompanionDeviceManager's id for the association (Android 13 and later), -1 before. */
     var associationId: Int
-        get() = p.getInt("association_id", -1)
-        set(v) = p.edit().putInt("association_id", v).apply()
+        get() = current.associationId
+        set(v) = edit { it.associationId = v }
 
     override var protocol: String?
-        get() = p.getString("obd_protocol", null)
-        set(v) = p.edit().putString("obd_protocol", v).apply()
+        get() = current.protocol
+        set(v) = edit { it.protocol = v }
 
     override var vin: String
-        get() = p.getString("vin", "") ?: ""
-        set(v) = p.edit().putString("vin", v).apply()
+        get() = current.vin
+        set(v) {
+            var changed: Vehicle? = null
+            edit { if (it.vin != v) { it.vin = v; changed = it } }
+            changed?.let { onVin?.invoke(it) }
+        }
 
     /** The house's address on the home network, e.g. http://192.168.1.20:8123 or http://homeassistant.local:8123. */
     var houseUrl: String
@@ -64,23 +178,25 @@ class Prefs(context: Context) : ObdMemory {
         get() = p.getString("last_sync", "") ?: ""
         set(v) = p.edit().putString("last_sync", v).apply()
 
-    // Warnings and notices (alert/).
+    // Alerts (alert/): the current vehicle's limits; the make's defaults until one is changed.
 
-    fun rule(rule: Rule): Setting = Setting(p.getBoolean("warn_${rule.key}", true),
-        p.getString("warn_${rule.key}_line", null)?.toDoubleOrNull() ?: rule.default)
+    fun rule(rule: Rule): Setting = rule(current, rule)
 
-    fun setRule(rule: Rule, setting: Setting) = p.edit().putBoolean("warn_${rule.key}", setting.on)
-        .putString("warn_${rule.key}_line", rule.clamp(setting.line).toString()).apply()
+    fun rule(vehicle: Vehicle, rule: Rule): Setting = vehicle.limits[rule.key]?.let { Setting(it.on, it.line) }
+        ?: Defaults.of(vehicle.make, vehicle.fuel).let { Setting(it.on(rule), it.line(rule)) }
+
+    fun setRule(rule: Rule, setting: Setting, id: String = current.id) =
+        edit(id) { it.limits[rule.key] = Limit(setting.on, rule.clamp(setting.line), custom = true) }
 
     /** A new trouble code rings. */
     var codesOn: Boolean
-        get() = p.getBoolean("warn_codes", true)
-        set(v) = p.edit().putBoolean("warn_codes", v).apply()
+        get() = current.codesOn
+        set(v) = edit { it.codesOn = v }
 
     /** The stored codes last read, so only a new one rings. */
     var knownCodes: Set<String>
-        get() = p.getString("known_codes", "")!!.split(",").filter { it.isNotEmpty() }.toSet()
-        set(v) = p.edit().putString("known_codes", v.sorted().joinToString(",")).apply()
+        get() = current.knownCodes
+        set(v) = edit { it.knownCodes = v }
 
     fun notice(notice: Notify.Notice): Boolean = p.getBoolean("notice_${notice.key}", notice.default)
     fun setNotice(notice: Notify.Notice, on: Boolean) = p.edit().putBoolean("notice_${notice.key}", on).apply()

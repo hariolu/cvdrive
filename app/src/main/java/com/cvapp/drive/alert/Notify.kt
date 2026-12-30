@@ -50,17 +50,17 @@ object Notify {
 
     /** The kinds of notice, with their defaults: the house tells of a trip it has taken itself. */
     enum class Notice(val key: String, val title: String, val line: String, val default: Boolean) {
-        CONNECTED("connected", "Connected", "The ECU answers and the trip is recorded", true),
-        LOST("lost", "Lost mid-drive", "The dongle went away while the engine ran", true),
-        SAVED("saved", "Trip saved", "Ten minutes after the engine stopped", true),
-        SENT("sent", "The house has the trips", "Once they are sent from the home network", false),
+        CONNECTED("connected", "Connected", "The vehicle connects and recording starts", true),
+        LOST("lost", "Disconnected while driving", "The OBD adapter drops while the engine runs", true),
+        SAVED("saved", "Trip saved", "A trip ends, 10 minutes after the engine stops", true),
+        SENT("sent", "Trips uploaded", "Trips are uploaded to Car Trips at home", false),
     }
 
     fun channels(context: Context) {
         val nm = context.getSystemService(NotificationManager::class.java)
         fun sound(raw: Int) = Uri.parse("android.resource://${context.packageName}/raw/" + context.resources.getResourceEntryName(raw))
-        nm.createNotificationChannel(NotificationChannel(CHANNEL_WARNINGS, "Warnings", NotificationManager.IMPORTANCE_HIGH).apply {
-            description = "The engine running hot, the battery not charging, fuel low, a new trouble code"
+        nm.createNotificationChannel(NotificationChannel(CHANNEL_WARNINGS, "Vehicle alerts", NotificationManager.IMPORTANCE_HIGH).apply {
+            description = "High coolant temperature, battery not charging, low fuel, new trouble codes"
             setSound(sound(R.raw.alert), AudioAttributes.Builder()
                 .setUsage(AudioAttributes.USAGE_ALARM)
                 .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
@@ -68,8 +68,8 @@ object Notify {
             enableVibration(true)
             vibrationPattern = longArrayOf(0, 250, 120, 250)
         })
-        nm.createNotificationChannel(NotificationChannel(CHANNEL_NOTICES, "Notices", NotificationManager.IMPORTANCE_DEFAULT).apply {
-            description = "Connected, lost mid-drive, a trip saved, trips handed to the house"
+        nm.createNotificationChannel(NotificationChannel(CHANNEL_NOTICES, "Connection and trips", NotificationManager.IMPORTANCE_DEFAULT).apply {
+            description = "Connected, disconnected while driving, trip saved, trips uploaded"
             setSound(sound(R.raw.notice), AudioAttributes.Builder()
                 .setUsage(AudioAttributes.USAGE_NOTIFICATION)
                 .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
@@ -109,21 +109,21 @@ object Notify {
     fun warning(context: Context, c: Change) {
         val r = c.rule
         val (title, text) = when (c.kind) {
-            Kind.RISE, Kind.RETURN -> r.title to "${r.reading} ${r.format(c.value)}, ${r.past(c.line)}"
-            Kind.WORSE -> r.title to "${r.reading} ${r.format(c.value)} and getting worse, ${r.past(c.line)}"
-            Kind.FALL -> r.fallen to "${r.reading} ${r.format(c.value)} now. ${worst(c)}"
-            Kind.PAUSE -> r.title to "${worst(c)} The engine stopped or the ECU went quiet."
+            Kind.RISE, Kind.RETURN -> r.title to "${r.reading} ${r.format(c.value)} · limit ${r.format(c.line)}"
+            Kind.WORSE -> r.title to "${r.reading} ${r.format(c.value)} and ${if (r.above) "rising" else "falling"} · limit ${r.format(c.line)}"
+            Kind.FALL -> r.fallen to "${r.reading} ${r.format(c.value)} · ${worst(c)}"
+            Kind.PAUSE -> r.title to "${worst(c)} · no data, engine off"
         }
         post(context, idOf(r), CHANNEL_WARNINGS, title, text, if (c.rings) Sound.RING else Sound.QUIET, r.channel)
     }
 
-    private fun worst(c: Change) = (if (c.rule.above) "The highest was " else "The lowest was ") + c.rule.format(c.worst) + "."
+    private fun worst(c: Change) = (if (c.rule.above) "peak " else "lowest ") + c.rule.format(c.worst)
 
     /** A standing warning follows its reading, quietly. */
     fun standing(context: Context, rule: Rule, now: Double, worst: Double, line: Double) {
-        val worstWord = if (rule.above) "highest" else "lowest"
+        val worstWord = if (rule.above) "peak" else "lowest"
         post(context, idOf(rule), CHANNEL_WARNINGS, rule.title,
-            "${rule.reading} ${rule.format(now)}, ${rule.past(line)}. The $worstWord was ${rule.format(worst)}.",
+            "${rule.reading} ${rule.format(now)} · limit ${rule.format(line)} · $worstWord ${rule.format(worst)}",
             Sound.QUIET, rule.channel)
     }
 
@@ -131,7 +131,8 @@ object Notify {
 
     fun codes(context: Context, codes: List<String>) = post(context, ID_CODES, CHANNEL_WARNINGS,
         if (codes.size == 1) "Check engine: ${codes[0]}" else "Check engine: ${codes.size} new codes",
-        "The ECU stored " + codes.joinToString(", ") + ". The Engine tab has every code.", Sound.RING, OPEN_ENGINE)
+        (if (codes.size == 1) "New trouble code " else "New trouble codes ") + codes.joinToString(", ") + ". Tap for diagnostics.",
+        Sound.RING, OPEN_ENGINE)
 
     // Notices.
 
@@ -148,8 +149,8 @@ object Notify {
         val lostSince = lostRang?.let { lost -> connectedRang == null || lost > connectedRang!! } == true
         val loud = ring(connectedRang) || lostSince
         if (loud) connectedRang = SystemClock.elapsedRealtime()
-        post(context, ID_LINK, CHANNEL_NOTICES, "Connected",
-            if (newTrip) "The ECU answers. Recording a new trip." else "The ECU answers again. The same trip goes on.",
+        post(context, ID_LINK, CHANNEL_NOTICES, "Connected to ${context.drive.prefs.current.title}",
+            if (newTrip) "Recording a new trip." else "Recording resumed.",
             if (loud) Sound.RING else Sound.QUIET, timeoutMs = 60_000)
     }
 
@@ -158,8 +159,8 @@ object Notify {
         if (!on(context, Notice.LOST)) return
         val loud = ring(lostRang)
         if (loud) lostRang = SystemClock.elapsedRealtime()
-        post(context, ID_LINK, CHANNEL_NOTICES, "Lost the dongle",
-            "Not recording while the engine runs. CVDrive is looking for it.", if (loud) Sound.RING else Sound.QUIET)
+        post(context, ID_LINK, CHANNEL_NOTICES, "OBD adapter disconnected",
+            "Recording paused. Reconnecting…", if (loud) Sound.RING else Sound.QUIET)
     }
 
     /** The trip is closed: what was said about the link is over with it. */
@@ -168,18 +169,18 @@ object Notify {
         if (!on(context, Notice.SAVED) || miles < 0.1) return
         val time = maxOf(1L, Math.round(seconds / 60)).let { if (it < 60) "$it min" else "${it / 60} h %02d min".format(it % 60) }
         post(context, ID_TRIP, CHANNEL_NOTICES, "Trip saved",
-            (if (miles < 10) "%.1f mi".format(miles) else "%.0f mi".format(miles)) + " in $time.", Sound.RING)
+            (if (miles < 10) "%.1f mi".format(miles) else "%.0f mi".format(miles)) + " · $time", Sound.RING)
     }
 
     fun sent(context: Context, trips: Int) {
         if (!on(context, Notice.SENT) || trips <= 0) return
-        post(context, ID_SENT, CHANNEL_NOTICES, "The house has the trips",
-            if (trips == 1) "One trip sent from the home network." else "$trips trips sent from the home network.", Sound.RING)
+        post(context, ID_SENT, CHANNEL_NOTICES, "Trips uploaded",
+            if (trips == 1) "1 trip uploaded to Car Trips." else "$trips trips uploaded to Car Trips.", Sound.RING)
     }
 
     /** Settings' buttons: hear each sound as it will come. */
     fun test(context: Context, warning: Boolean) {
-        if (warning) post(context, ID_TEST, CHANNEL_WARNINGS, "Engine hot (a test)", "Coolant 232 °F, over 230 °F", Sound.RING, "coolant_temp")
-        else post(context, ID_TEST, CHANNEL_NOTICES, "Connected (a test)", "The ECU answers. Recording a new trip.", Sound.RING)
+        if (warning) post(context, ID_TEST, CHANNEL_WARNINGS, "High coolant temperature (test)", "Coolant 232 °F · limit 230 °F", Sound.RING, "coolant_temp")
+        else post(context, ID_TEST, CHANNEL_NOTICES, "Connected (test)", "Recording a new trip.", Sound.RING)
     }
 }

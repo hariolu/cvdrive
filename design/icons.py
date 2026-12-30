@@ -24,6 +24,10 @@ ICONS = [
     "counter", "flag-checkered", "shield-check-outline", "image-filter-hdr", "delete-outline", "magnify",
     "map-outline", "map-check-outline", "pause", "screen-rotation", "weather-night", "bell-outline", "plus",
     "swap-horizontal", "volume-high", "restore", "cellphone", "thermometer-alert", "brightness-5", "brightness-7",
+    "fullscreen", "fullscreen-exit", "chevron-down", "check", "car-multiple", "bluetooth-settings",
+    "car-cog", "export-variant", "cloud-upload-outline",
+    "stethoscope", "car-search", "car-connected",
+    "wifi", "wifi-off", "wifi-check", "wifi-cog",
 ]
 TOKEN = re.compile(r"[A-Za-z]|-?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?")
 

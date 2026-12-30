@@ -100,7 +100,7 @@ class Updates(private val host: Host) {
                 if (release.sizeBytes > 0) " The update is ${Fmt.megabytes(release.sizeBytes)}." else ""), ui.gap(6))
             if (release.notes.isNotBlank()) column.addView(ui.text(15f, "text", ui.regular, Updater.unwrap(release.notes)), ui.gap(12))
             if (onTheRoad) column.addView(ui.text(13f, "muted", ui.regular,
-                "A trip is being recorded. Update once it is closed, 10 minutes after the engine stops."), ui.gap(12))
+                "Recording a trip. You can update when it ends, 10 minutes after the engine stops."), ui.gap(12))
             val buttons = mutableListOf(ui.sub("Later") { sheet?.dismiss() })
             if (!onTheRoad) buttons += ui.sub("Update", R.drawable.ic_mdi_download, on = true) { install(release) }
             column.addView(ui.grid(buttons, columns = 2, gap = 8), ui.gap(16))

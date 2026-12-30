@@ -64,9 +64,9 @@ class HomeActivity : Activity(), Host {
     private lateinit var content: FrameLayout
     private lateinit var nav: LinearLayout
     private val tabs = listOf(
-        Triple("Drive", R.drawable.ic_mdi_speedometer) { h: Host -> LivePage(h) },
+        Triple("Dashboard", R.drawable.ic_mdi_speedometer) { h: Host -> LivePage(h) },
         Triple("Trips", R.drawable.ic_mdi_map_marker_path) { h: Host -> TripsPage(h) },
-        Triple("Engine", R.drawable.ic_mdi_engine_outline) { h: Host -> EnginePage(h) },
+        Triple("Diagnostics", R.drawable.ic_mdi_stethoscope) { h: Host -> EnginePage(h) },
         Triple("Settings", R.drawable.ic_mdi_cog_outline) { h: Host -> SettingsPage(h) },
     )
     private var tab = 0
@@ -147,17 +147,17 @@ class HomeActivity : Activity(), Host {
         val link = Pairing.parse(intent?.data) ?: return false
         intent?.data = null
         if (!Pairing.onHomeNetwork(link.house)) {
-            toast("Not a house on the home network: ${link.house}")
+            toast("Not on the home network: ${link.house}")
             return true
         }
         open(tabs.lastIndex)
         var sheet: android.app.Dialog? = null
-        sheet = ui.sheet(this, "Connect to the house?") { column ->
+        sheet = ui.sheet(this, "Connect to Car Trips?") { column ->
             column.addView(ui.text(15f, "text", ui.regular,
-                "Trips from this phone will go to the house at\n${link.house}"), ui.gap(8))
+                "Trips from this phone will upload to\n${link.house}"), ui.gap(8))
             column.addView(ui.text(13f, "muted", ui.regular,
-                if (drive.prefs.houseKey.isEmpty()) "Only on the home network, never through the internet."
-                else "It replaces ${drive.prefs.houseName.ifEmpty { drive.prefs.houseUrl }}."), ui.gap(8))
+                if (drive.prefs.houseKey.isEmpty()) "Over the home Wi-Fi only, never through the internet."
+                else "This replaces ${drive.prefs.houseName.ifEmpty { drive.prefs.houseUrl }}."), ui.gap(8))
             column.addView(ui.grid(listOf(
                 ui.sub("Not now") { sheet?.dismiss() },
                 ui.sub("Connect", on = true) {
@@ -166,7 +166,7 @@ class HomeActivity : Activity(), Host {
                     thread {
                         val res = runCatching { Pairing.claim(this, link.house, link.code) }
                         runOnUiThread {
-                            toast(res.fold({ "Connected to $it" }, { "Could not connect: ${it.message}" }))
+                            toast(res.fold({ "Connected to $it" }, { "Can't connect: ${it.message}" }))
                             if (res.isSuccess) setLook(Look.current)
                         }
                     }
@@ -222,9 +222,9 @@ class HomeActivity : Activity(), Host {
     /** The bar of tabs: along the bottom upright, at the left edge sideways, where the thumb is. */
     private fun placeNav() {
         if (full) {
-            // The night view: the whole screen is the page's.
+            // The night view and the map: the whole screen is the page's, Android's bars aside when they show.
             nav.visibility = View.GONE
-            content.setPadding(0, 0, 0, 0)
+            if (bare) content.setPadding(0, 0, 0, 0) else content.setPadding(bars.left, bars.top, bars.right, bars.bottom)
             return
         }
         val lp = nav.layoutParams as FrameLayout.LayoutParams
@@ -254,18 +254,19 @@ class HomeActivity : Activity(), Host {
     }
 
     private val full get() = stack.lastOrNull()?.fullScreen == true
+    private val bare get() = stack.lastOrNull()?.hidesBars == true
 
     /** A full-screen page hides Android's bars (a swipe from the edge shows them a moment) and the tabs. */
     private fun screenMode() {
         window.insetsController?.let {
-            if (full) {
+            if (bare) {
                 it.systemBarsBehavior = WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
                 it.hide(WindowInsets.Type.systemBars())
             } else {
                 it.show(WindowInsets.Type.systemBars())
             }
         }
-        if (!full) brightness(-1f)
+        if (!bare) brightness(-1f)
         placeNav()
     }
 
@@ -303,14 +304,16 @@ class HomeActivity : Activity(), Host {
                 tag = if (on) "icon-on" else "muted"
                 setPadding(ui.dp(16), ui.dp(4), ui.dp(16), ui.dp(4))
             }, LinearLayout.LayoutParams(ui.dp(58), ui.dp(32)))
-            item.addView(TextView(this).apply {
+            item.addView(ui.shrink(TextView(this).apply {
                 text = name
                 textSize = 12f
                 typeface = if (on) ui.semibold else ui.medium
                 tag = if (on) "text" else "muted"
                 gravity = Gravity.CENTER
-            }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+            }, 9f), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
                 topMargin = ui.dp(4)
+                marginStart = ui.dp(2)
+                marginEnd = ui.dp(2)
             })
             nav.addView(item, if (sideways) LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
                 else LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
@@ -392,13 +395,13 @@ class HomeActivity : Activity(), Host {
 
     override fun permissions(): List<Pair<String, Boolean>> {
         val out = mutableListOf(
-            "Nearby devices, to talk to the dongle" to
+            "Nearby devices — Required to connect to the OBD adapter" to
                 (granted(Manifest.permission.BLUETOOTH_CONNECT) && Presence.mayScan(this)),
-            "Location, for the route" to granted(Manifest.permission.ACCESS_FINE_LOCATION),
-            "Location all the time, to record with the screen off" to granted(Manifest.permission.ACCESS_BACKGROUND_LOCATION),
+            "Location — Required to record the route" to granted(Manifest.permission.ACCESS_FINE_LOCATION),
+            "Background location — Required to record with the screen off" to granted(Manifest.permission.ACCESS_BACKGROUND_LOCATION),
         )
-        if (Build.VERSION.SDK_INT >= 33) out += "Notifications, for what is being recorded" to granted(Manifest.permission.POST_NOTIFICATIONS)
-        out += "Battery unrestricted, so Android never stops a recording" to getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(packageName)
+        if (Build.VERSION.SDK_INT >= 33) out += "Notifications — Required for alerts and connection status" to granted(Manifest.permission.POST_NOTIFICATIONS)
+        out += "Unrestricted battery usage — Keeps Android from stopping a recording" to getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(packageName)
         return out
     }
 
@@ -419,10 +422,14 @@ class HomeActivity : Activity(), Host {
         }
     }
 
-    // The dongle: Android's own pairing sheet lists the Bluetooth LE devices in reach,
-    // by default only those named as OBD dongles are (the Veepeak calls itself VEEPEAK).
+    // The adapter: Android's own pairing sheet lists the Bluetooth LE devices in range,
+    // by default only those named as OBD adapters (the Veepeak calls itself VEEPEAK).
 
-    override fun pair(everything: Boolean) {
+    /** The vehicle an adapter is being paired for, until Android's sheet answers. */
+    private var pairingFor: String? = null
+
+    override fun pair(vehicleId: String, everything: Boolean) {
+        pairingFor = vehicleId
         val cdm = getSystemService(CompanionDeviceManager::class.java)
         val filter = BluetoothLeDeviceFilter.Builder()
         if (!everything) filter.setNamePattern(DONGLE_NAMES)
@@ -441,7 +448,8 @@ class HomeActivity : Activity(), Host {
             }
 
             override fun onFailure(error: CharSequence?) {
-                toast("Pairing failed: $error")
+                // Closing Android's sheet without choosing is no failure worth a word.
+                if (error != null && !error.contains("cancel", ignoreCase = true)) toast("Pairing failed: $error")
             }
         }
         if (Build.VERSION.SDK_INT >= 33) cdm.associate(request, Executor { it.run() }, callback)
@@ -453,30 +461,54 @@ class HomeActivity : Activity(), Host {
         super.onActivityResult(requestCode, resultCode, data)
         if (requestCode != PAIR || resultCode != RESULT_OK || data == null) return
         val prefs = drive.prefs
+        val id = pairingFor?.takeIf { prefs.vehicle(it) != null } ?: prefs.current.id
+        var address: String? = null
+        var name = ""
+        var association = -1
         if (Build.VERSION.SDK_INT >= 33) {
             val info = data.getParcelableExtra(CompanionDeviceManager.EXTRA_ASSOCIATION, AssociationInfo::class.java) ?: return
-            prefs.dongleAddress = info.deviceMacAddress?.toString()?.uppercase()
-            prefs.dongleName = info.displayName?.toString() ?: ""
-            prefs.associationId = info.id
+            address = info.deviceMacAddress?.toString()?.uppercase()
+            name = info.displayName?.toString() ?: ""
+            association = info.id
         } else {
             @Suppress("DEPRECATION")
             val scan = data.getParcelableExtra<ScanResult>(CompanionDeviceManager.EXTRA_DEVICE) ?: return
-            prefs.dongleAddress = scan.device.address.uppercase()
-            prefs.dongleName = scan.scanRecord?.deviceName ?: ""
+            address = scan.device.address.uppercase()
+            name = scan.scanRecord?.deviceName ?: ""
         }
-        prefs.dongleKind = "ble"
-        prefs.protocol = null // another dongle may be on another vehicle
+        // The same adapter moved to another vehicle leaves the one it was on.
+        prefs.vehicles.filter { it.id != id && it.adapterAddress.equals(address, ignoreCase = true) }.forEach { other ->
+            prefs.edit(other.id) { it.adapterAddress = null; it.adapterName = ""; it.associationId = -1 }
+        }
+        val old = prefs.vehicle(id)
+        if (old?.adapterAddress != null && !old.adapterAddress.equals(address, ignoreCase = true)) {
+            Presence.forget(this, old.adapterAddress, old.associationId)
+        }
+        prefs.edit(id) {
+            it.adapterAddress = address
+            it.adapterName = name
+            it.associationId = association
+            it.adapterKind = "ble"
+            it.protocol = null // another adapter may be on another vehicle
+        }
         Presence.watch(this)
-        toast("Paired with ${prefs.dongleName.ifEmpty { "the dongle" }}. Connecting.")
-        // Connect at once: the dongle is in reach, it was just picked from the list.
-        DriveService.send(this, DriveService.ACTION_START)
+        val vehicle = prefs.vehicle(id)!!
+        if (prefs.current.id != id && !drive.recorder.active) prefs.select(id)
+        if (prefs.current.id == id) {
+            toast("Paired with ${name.ifEmpty { "the adapter" }}. Connecting…")
+            // Connect at once: the adapter is in range, it was just picked from the list.
+            DriveService.send(this, DriveService.ACTION_SWITCH)
+            DriveService.send(this, DriveService.ACTION_START)
+        } else {
+            toast("Paired with ${name.ifEmpty { "the adapter" }} for ${vehicle.title}")
+        }
     }
 
     companion object {
         private const val PAIR = 11
         private const val TICK_MS = 250L
         /** The bar of tabs standing at the left edge, sideways. */
-        private const val RAIL_DP = 76
+        private const val RAIL_DP = 96
         /** Names OBD dongles advertise: Veepeak's VEEPEAK, and the usual others. */
         private val DONGLE_NAMES: Pattern =
             Pattern.compile("(?i).*(veepeak|obd|elm|v-?link|vgate|icar|kiwi|lelink|carista|konnwei|scan|ios-vlink).*")

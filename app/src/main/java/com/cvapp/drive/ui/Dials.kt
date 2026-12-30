@@ -74,6 +74,11 @@ object Dials {
 }
 
 class GaugeView(context: Context, private val face: Typeface, private val small: Typeface) : View(context) {
+    companion object {
+        /** The same above the scale and under the name. */
+        const val PAD_DP = 4f
+    }
+
     var look: Look = Look.current
         set(value) { field = value; invalidate() }
     var label = ""
@@ -107,9 +112,28 @@ class GaugeView(context: Context, private val face: Typeface, private val small:
         postInvalidateOnAnimation()
     }
 
+    /**
+     * The dial's measures for a width: the arc's centre is placed so the space above the
+     * scale's red edge equals the space under the name, [PAD_DP] each, and the view is
+     * exactly as tall as that.
+     */
+    private class Shape(val d: Float, val stroke: Float, val r: Float, val cy: Float, val height: Float)
+
+    private fun shape(w: Float): Shape {
+        val d = w
+        val stroke = d * 0.075f
+        // Room outside the arc for the red part of the scale, which runs along its outer edge.
+        val r = d / 2 - stroke * 0.62f - stroke * 0.16f - stroke / 2 - 2 * density
+        val pad = PAD_DP * density
+        val cy = pad + r + stroke * 0.78f
+        words.textSize = max(11 * density, d * 0.075f)
+        val bottom = cy + d * 0.30f + words.descent()
+        return Shape(d, stroke, r, cy, bottom + pad)
+    }
+
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val w = MeasureSpec.getSize(widthMeasureSpec)
-        setMeasuredDimension(w, resolveSize((w * 0.84f).toInt(), heightMeasureSpec))
+        setMeasuredDimension(w, resolveSize(shape(w.toFloat()).height.toInt(), heightMeasureSpec))
     }
 
     private fun fraction(v: Double) = ((v - lo) / (hi - lo)).coerceIn(0.0, 1.0).toFloat()
@@ -125,12 +149,12 @@ class GaugeView(context: Context, private val face: Typeface, private val small:
             if (kotlin.math.abs(shown - t) > (hi - lo) / 2000) postInvalidateOnAnimation() else shown = t
         }
 
-        val d = min(width.toFloat(), height / 0.84f)
-        val stroke = d * 0.075f
-        // Room outside the arc for the red part of the scale, which runs along its outer edge.
-        val r = d / 2 - stroke * 0.62f - stroke * 0.16f - stroke / 2 - 2 * density
+        val g = shape(width.toFloat())
+        val d = g.d
+        val stroke = g.stroke
+        val r = g.r
         val cx = width / 2f
-        val cy = d / 2 + 2 * density
+        val cy = g.cy
         box.set(cx - r, cy - r, cx + r, cy + r)
         val start = 150f
         val sweep = 240f

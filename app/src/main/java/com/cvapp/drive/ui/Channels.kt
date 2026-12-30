@@ -11,7 +11,7 @@ enum class Group(val label: String, val icon: Int) {
     HEAT("Temperatures", R.drawable.ic_mdi_thermometer),
     ELECTRIC("Electrical", R.drawable.ic_mdi_car_battery),
     EXHAUST("Exhaust", R.drawable.ic_mdi_sine_wave),
-    CAR("About the car", R.drawable.ic_mdi_car_info),
+    CAR("Vehicle info", R.drawable.ic_mdi_car_info),
 }
 
 /**
@@ -36,31 +36,31 @@ class Channel(val name: String, val label: String, val icon: Int, val unit: Stri
 object Channels {
     private val known = listOf(
         Channel("speed", "Speed", R.drawable.ic_mdi_speedometer, "mph", 0, Group.DRIVING, true),
-        Channel("rpm", "Engine speed", R.drawable.ic_mdi_gauge, "rpm", 0, Group.DRIVING, true),
-        Channel("pedal_d", "Gas pedal", R.drawable.ic_mdi_car_cruise_control, "%", 0, Group.DRIVING, true),
-        Channel("engine_load", "Load", R.drawable.ic_mdi_engine_outline, "%", 0, Group.DRIVING, true),
-        Channel("maf", "Air flow", R.drawable.ic_mdi_weather_windy, "g/s", 1, Group.DRIVING),
+        Channel("rpm", "Engine RPM", R.drawable.ic_mdi_gauge, "rpm", 0, Group.DRIVING, true),
+        Channel("pedal_d", "Accelerator", R.drawable.ic_mdi_car_cruise_control, "%", 0, Group.DRIVING, true),
+        Channel("engine_load", "Engine load", R.drawable.ic_mdi_engine_outline, "%", 0, Group.DRIVING, true),
+        Channel("maf", "Mass air flow", R.drawable.ic_mdi_weather_windy, "g/s", 1, Group.DRIVING),
         Channel("throttle", "Throttle", R.drawable.ic_mdi_car_cruise_control, "%", 0, Group.DRIVING),
-        Channel("timing_advance", "Timing", R.drawable.ic_mdi_flash, "°", 1, Group.DRIVING),
+        Channel("timing_advance", "Timing advance", R.drawable.ic_mdi_flash, "°", 1, Group.DRIVING),
         Channel("absolute_load", "Absolute load", R.drawable.ic_mdi_engine_outline, "%", 0, Group.DRIVING),
         Channel("fuel_level", "Fuel level", R.drawable.ic_mdi_gas_station, "%", 0, Group.FUEL, true),
-        Channel("mpg_instant", "Economy now", R.drawable.ic_mdi_leaf, "mpg", 1, Group.FUEL, true),
-        Channel("long_fuel_trim_1", "Long trim 1", R.drawable.ic_mdi_sine_wave, "%", 1, Group.FUEL, true),
-        Channel("long_fuel_trim_2", "Long trim 2", R.drawable.ic_mdi_sine_wave, "%", 1, Group.FUEL, true),
-        Channel("short_fuel_trim_1", "Short trim 1", R.drawable.ic_mdi_sine_wave, "%", 1, Group.FUEL),
-        Channel("short_fuel_trim_2", "Short trim 2", R.drawable.ic_mdi_sine_wave, "%", 1, Group.FUEL),
-        Channel("commanded_mixture", "Mixture", R.drawable.ic_mdi_water_outline, "λ", 3, Group.FUEL),
-        Channel("coolant_temp", "Coolant", R.drawable.ic_mdi_coolant_temperature, "°F", 0, Group.HEAT, true),
-        Channel("oil_temp", "Oil", R.drawable.ic_mdi_thermometer, "°F", 0, Group.HEAT, true),
-        Channel("intake_temp", "Intake air", R.drawable.ic_mdi_air_filter, "°F", 0, Group.HEAT, true),
-        Channel("ambient_temp", "Outside", R.drawable.ic_mdi_thermometer, "°F", 0, Group.HEAT),
+        Channel("mpg_instant", "Instant MPG", R.drawable.ic_mdi_leaf, "mpg", 1, Group.FUEL, true),
+        Channel("long_fuel_trim_1", "Long-term trim B1", R.drawable.ic_mdi_sine_wave, "%", 1, Group.FUEL, true),
+        Channel("long_fuel_trim_2", "Long-term trim B2", R.drawable.ic_mdi_sine_wave, "%", 1, Group.FUEL, true),
+        Channel("short_fuel_trim_1", "Short-term trim B1", R.drawable.ic_mdi_sine_wave, "%", 1, Group.FUEL),
+        Channel("short_fuel_trim_2", "Short-term trim B2", R.drawable.ic_mdi_sine_wave, "%", 1, Group.FUEL),
+        Channel("commanded_mixture", "Commanded lambda", R.drawable.ic_mdi_water_outline, "λ", 3, Group.FUEL),
+        Channel("coolant_temp", "Coolant temp", R.drawable.ic_mdi_coolant_temperature, "°F", 0, Group.HEAT, true),
+        Channel("oil_temp", "Oil temp", R.drawable.ic_mdi_thermometer, "°F", 0, Group.HEAT, true),
+        Channel("intake_temp", "Intake air temp", R.drawable.ic_mdi_air_filter, "°F", 0, Group.HEAT, true),
+        Channel("ambient_temp", "Ambient temp", R.drawable.ic_mdi_thermometer, "°F", 0, Group.HEAT),
         Channel("battery_voltage", "Battery", R.drawable.ic_mdi_car_battery, "V", 2, Group.ELECTRIC, true),
         Channel("control_module_voltage", "ECU voltage", R.drawable.ic_mdi_car_battery, "V", 2, Group.ELECTRIC),
-        Channel("dongle_voltage", "Dongle voltage", R.drawable.ic_mdi_car_battery, "V", 1, Group.ELECTRIC),
-        Channel("catalyst_temp_b1s1", "Catalyst 1", R.drawable.ic_mdi_thermometer, "°F", 0, Group.EXHAUST),
-        Channel("catalyst_temp_b2s1", "Catalyst 2", R.drawable.ic_mdi_thermometer, "°F", 0, Group.EXHAUST),
+        Channel("dongle_voltage", "Adapter voltage", R.drawable.ic_mdi_car_battery, "V", 1, Group.ELECTRIC),
+        Channel("catalyst_temp_b1s1", "Catalyst temp B1", R.drawable.ic_mdi_thermometer, "°F", 0, Group.EXHAUST),
+        Channel("catalyst_temp_b2s1", "Catalyst temp B2", R.drawable.ic_mdi_thermometer, "°F", 0, Group.EXHAUST),
         Channel("trouble_codes", "Trouble codes", R.drawable.ic_mdi_car_wrench, "", 0, Group.CAR),
-        Channel("run_time", "Since the engine started", R.drawable.ic_mdi_timer_outline, "", 0, Group.CAR),
+        Channel("run_time", "Run time", R.drawable.ic_mdi_timer_outline, "", 0, Group.CAR),
     ).associateBy { it.name }
     private val order = known.keys.withIndex().associate { it.value to it.index }
 
@@ -82,23 +82,23 @@ object Channels {
         "monitor_dtc_count" to "Stored codes", "freeze_frame_dtc" to "Freeze frame code",
         "fuel_system_status" to "Fuel system", "fuel_pressure" to "Fuel pressure", "manifold_pressure" to "Manifold pressure",
         "secondary_air_status" to "Secondary air", "o2_sensors_present" to "O2 sensors", "obd_standard" to "OBD standard",
-        "o2_sensors_present_alt" to "O2 sensors (4 banks)", "aux_input_status" to "PTO", "distance_with_mil" to "Distance with lamp on",
+        "o2_sensors_present_alt" to "O2 sensors (4 banks)", "aux_input_status" to "PTO", "distance_with_mil" to "Distance with MIL on",
         "fuel_rail_pressure_vacuum" to "Fuel rail pressure (vacuum)", "fuel_rail_pressure" to "Fuel rail pressure",
-        "commanded_egr" to "EGR commanded", "egr_error" to "EGR error", "commanded_evap_purge" to "EVAP purge commanded",
+        "commanded_egr" to "Commanded EGR", "egr_error" to "EGR error", "commanded_evap_purge" to "Commanded EVAP purge",
         "warmups_since_clear" to "Warm-ups since codes cleared", "distance_since_clear" to "Distance since codes cleared",
-        "evap_vapor_pressure" to "EVAP vapour pressure", "barometric_pressure" to "Air pressure outside",
-        "catalyst_temp_b1s2" to "Catalyst 1, after", "catalyst_temp_b2s2" to "Catalyst 2, after",
-        "monitors_unfinished_now" to "Self-tests this drive", "relative_throttle" to "Relative throttle",
-        "throttle_b" to "Throttle, 2nd sensor", "throttle_c" to "Throttle, 3rd sensor", "pedal_e" to "Gas pedal, 2nd sensor", "pedal_f" to "Gas pedal, 3rd sensor",
-        "commanded_throttle" to "Throttle commanded", "time_with_mil" to "Time with lamp on",
-        "time_since_clear" to "Time since codes cleared", "max_values" to "Maximum values", "max_maf" to "Maximum air flow",
+        "evap_vapor_pressure" to "EVAP vapor pressure", "barometric_pressure" to "Barometric pressure",
+        "catalyst_temp_b1s2" to "Catalyst temp B1S2", "catalyst_temp_b2s2" to "Catalyst temp B2S2",
+        "monitors_unfinished_now" to "Monitors incomplete", "relative_throttle" to "Relative throttle",
+        "throttle_b" to "Throttle position B", "throttle_c" to "Throttle position C", "pedal_e" to "Accelerator position E", "pedal_f" to "Accelerator position F",
+        "commanded_throttle" to "Commanded throttle", "time_with_mil" to "Time with MIL on",
+        "time_since_clear" to "Time since codes cleared", "max_values" to "Maximum values", "max_maf" to "Maximum MAF",
         "fuel_type" to "Fuel type", "ethanol_percent" to "Ethanol", "evap_pressure_absolute" to "EVAP pressure, absolute",
         "evap_pressure_wide" to "EVAP pressure", "short_secondary_o2_trim_1" to "Secondary O2 short trim 1",
         "long_secondary_o2_trim_1" to "Secondary O2 long trim 1", "short_secondary_o2_trim_2" to "Secondary O2 short trim 2",
         "long_secondary_o2_trim_2" to "Secondary O2 long trim 2", "fuel_rail_absolute" to "Fuel rail pressure, absolute",
-        "relative_pedal" to "Relative pedal", "hybrid_battery_life" to "Hybrid battery", "oil_temp" to "Oil",
+        "relative_pedal" to "Relative pedal", "hybrid_battery_life" to "Hybrid battery", "oil_temp" to "Oil temp",
         "injection_timing" to "Injection timing", "fuel_rate" to "Fuel rate", "emission_requirements" to "Emission standard",
-        "driver_demand_torque" to "Torque asked", "actual_torque" to "Torque", "reference_torque" to "Reference torque",
+        "driver_demand_torque" to "Demanded torque", "actual_torque" to "Torque", "reference_torque" to "Reference torque",
         "throttle_g" to "Throttle G", "friction_torque" to "Friction torque", "cylinder_fuel_rate" to "Cylinder fuel rate",
         "odometer" to "Odometer", "manifold_pressure" to "Manifold pressure",
     )
@@ -120,7 +120,7 @@ object Channels {
     /** o2_b1s2_volts, wideband_b2s1_lambda: the sensor by its bank and place. */
     private fun sensor(name: String): String? = Regex("(o2|wideband|wideband_current)_b(\\d)s(\\d)_(volts|lambda)").matchEntire(name)?.let {
         val (kind, bank, place) = it.destructured
-        (if (kind == "o2") "O2 sensor" else "Mixture sensor") + " $bank, " + (if (place == "1") "before" else "after") + " the catalyst"
+        (if (kind == "o2") "O2 sensor" else "Wideband O2") + " B${bank}S$place"
     }
 
     /** [names] by their parts, the known first in the order above, the rest by name. */
@@ -163,6 +163,6 @@ object Channels {
     private val FUELS = mapOf(1 to "Gasoline", 2 to "Methanol", 3 to "Ethanol", 4 to "Diesel", 5 to "LPG", 6 to "CNG",
         8 to "Electric", 9 to "Bi-fuel gasoline", 17 to "Hybrid gasoline", 19 to "Hybrid diesel")
     /** Closed loop: the engine trims its fuel by the O2 sensors; open: it goes by its tables. */
-    private val LOOPS = mapOf(1 to "Open loop, warming up", 2 to "Closed loop", 4 to "Open loop, under load or coasting",
-        8 to "Open loop, a fault", 16 to "Closed loop, an O2 sensor out")
+    private val LOOPS = mapOf(1 to "Open loop (warming up)", 2 to "Closed loop", 4 to "Open loop (load or decel)",
+        8 to "Open loop (fault)", 16 to "Closed loop (O2 sensor fault)")
 }

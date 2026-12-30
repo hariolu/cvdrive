@@ -87,8 +87,16 @@ class DriveService : Service() {
         drive.journal.note("start: ${intent?.action?.substringAfterLast('.') ?: "by the system"}")
         when (intent?.action) {
             ACTION_PRESENT -> {
+                switchTo(drive.prefs.vehicleWithAdapter(intent.getStringExtra(EXTRA_ADDRESS)))
                 reach.heard()
                 waiting?.giveUp()
+            }
+            ACTION_SWITCH -> {
+                // The screen chose another vehicle: let go of the old adapter, the loop takes the new one.
+                if (!drive.recorder.active) {
+                    linkJob?.cancel()
+                    reach.heard()
+                }
             }
             ACTION_GONE -> reach.gone()
             ACTION_START -> {
@@ -105,6 +113,18 @@ class DriveService : Service() {
         hold()
         if (tickJob?.isActive != true) tickJob = scope.launch { tick() }
         return START_STICKY
+    }
+
+    /**
+     * Android heard the adapter of another vehicle than the current one: that one becomes
+     * current, unless a trip is open in this one. The link to the old adapter, if any, is let go.
+     */
+    private fun switchTo(vehicle: com.cvapp.drive.vehicle.Vehicle?) {
+        val prefs = drive.prefs
+        if (vehicle == null || vehicle.id == prefs.current.id || drive.recorder.active) return
+        drive.journal.note("adapter of another vehicle in reach: switching")
+        prefs.select(vehicle.id)
+        linkJob?.cancel()
     }
 
     @Synchronized
@@ -125,7 +145,7 @@ class DriveService : Service() {
             val tcp = prefs.dongleKind == "tcp" && prefs.tcpAddress.isNotEmpty()
             val address = if (tcp) prefs.tcpAddress else prefs.dongleAddress
             if (address == null) {
-                recorder.dongle("error", "No dongle paired", null)
+                recorder.dongle("error", "no OBD adapter paired", null)
                 reach.stopped()
                 return
             }
@@ -236,15 +256,15 @@ class DriveService : Service() {
         scope.launch(context, block = block)
 
     private fun text(s: DriveState): String = when {
-        s.tripId != null && s.holding -> "Engine off: the trip stays open 10 min"
+        s.tripId != null && s.holding -> "Engine off · trip ends in 10 min"
         s.tripId != null -> "Recording" + (s.speedMph?.let { " · %.0f mph".format(it) } ?: "") +
-            (if (!gps.allowed) " · no route, location not allowed" else if (!s.gpsFix) " · no GPS yet" else "")
-        s.dongle == "connecting" -> "Connecting to the dongle"
-        s.dongle == "looking" -> if (bluetoothOn.value) "Looking for the dongle" else "Bluetooth is off"
-        s.dongle == "no-ecu" -> "Dongle connected, waiting for the ignition"
-        s.dongle == "connected" -> "The ECU answers"
-        s.dongle == "error" -> "Dongle: ${s.detail}"
-        else -> "Waiting for the dongle"
+            (if (!gps.allowed) " · no location permission" else if (!s.gpsFix) " · waiting for GPS" else "")
+        s.dongle == "connecting" -> "Connecting to the OBD adapter…"
+        s.dongle == "looking" -> if (bluetoothOn.value) "Searching for the OBD adapter…" else "Bluetooth is off"
+        s.dongle == "no-ecu" -> "Connected · ignition off"
+        s.dongle == "connected" -> "Connected"
+        s.dongle == "error" -> "Can't connect: ${s.detail}"
+        else -> "Waiting for the OBD adapter"
     }
 
     /** False if Android does not let the service run now. */
@@ -254,7 +274,7 @@ class DriveService : Service() {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val notification = Notification.Builder(this, DriveApp.CHANNEL_DRIVE)
             .setSmallIcon(R.drawable.ic_stat_drive)
-            .setContentTitle("CVDrive")
+            .setContentTitle(drive.prefs.current.title)
             .setContentText(text)
             .setContentIntent(open)
             .setOngoing(true)
@@ -298,13 +318,18 @@ class DriveService : Service() {
         /** The app was replaced by its update while it held the dongle. */
         const val ACTION_RESUME = "com.cvapp.drive.RESUME"
         const val ACTION_STOP = "com.cvapp.drive.STOP"
+        /** The screen chose another vehicle. */
+        const val ACTION_SWITCH = "com.cvapp.drive.SWITCH"
+        /** With PRESENT: the adapter Android heard, when it says. */
+        const val EXTRA_ADDRESS = "address"
 
         @Volatile private var running = false
 
-        fun send(context: Context, action: String) {
-            // "Gone" has nothing to say to a service that is not there.
-            if (action == ACTION_GONE && !running) return
-            context.startForegroundService(Intent(context, DriveService::class.java).setAction(action))
+        fun send(context: Context, action: String, address: String? = null) {
+            // "Gone" and a vehicle chosen have nothing to say to a service that is not there.
+            if ((action == ACTION_GONE || action == ACTION_SWITCH) && !running) return
+            context.startForegroundService(Intent(context, DriveService::class.java).setAction(action)
+                .apply { if (address != null) putExtra(EXTRA_ADDRESS, address.uppercase()) })
         }
     }
 }

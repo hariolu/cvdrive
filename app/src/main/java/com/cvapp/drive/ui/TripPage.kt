@@ -20,16 +20,17 @@ import org.json.JSONObject
 import kotlin.concurrent.thread
 
 /*
- * One trip read back from its file: the summary, the route coloured by speed, what
- * the engine did, the charts by the parts of the car on one time axis, the events,
- * the file itself. A finger
- * on any chart or on the route moves one cursor through all of them.
+ * One trip read back from its file: the summary, the route coloured by speed with the
+ * player under it (and on the whole screen), what the engine did, the charts by the
+ * parts of the car on one time axis, the event log, the details. A finger on any chart
+ * or on the route, or the player, moves one cursor through all of them.
  */
 class TripPage(host: Host, private val id: String) : Page(host) {
     private lateinit var column: LinearLayout
     private lateinit var body: LinearLayout
     private val cursor = CursorBus()
     private var map: TripMap? = null
+    private var player: TripPlayer? = null
     private var closed = false
 
     override fun build(): View {
@@ -38,18 +39,21 @@ class TripPage(host: Host, private val id: String) : Page(host) {
         val title = if (started.isNaN()) "Trip" else Fmt.day(started)
         val ended = state?.optDouble("ended", Double.NaN) ?: Double.NaN
         val sub = buildString {
+            // With more than one vehicle, whose trip it was comes first.
+            val prefs = context.drive.prefs
+            if (prefs.vehicles.size > 1 && state != null) append(prefs.vehicleOf(state).short).append(" · ")
             if (!started.isNaN()) append(Fmt.clock(context, started))
             if (!ended.isNaN()) append(" – ").append(Fmt.clock(context, ended))
             append(" · ").append(when (state?.optString("state")) {
-                OPEN -> "recording now"
-                SEALED -> "on the phone, waiting for the house"
-                SYNCED -> "at the house"
+                OPEN -> "recording"
+                SEALED -> "not uploaded"
+                SYNCED -> "uploaded to Car Trips"
                 else -> "unknown"
             })
         }
         val (scroll, col) = ui.page(title, ui.text(14f, "muted", ui.regular, sub))
         column = col
-        val back = ui.sub("Trips", R.drawable.ic_mdi_chevron_left) { host.back() }
+        val back = ui.sub("Back", R.drawable.ic_mdi_chevron_left) { host.back() }
         column.addView(back, 0, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
             bottomMargin = ui.dp(14)
         })
@@ -62,6 +66,7 @@ class TripPage(host: Host, private val id: String) : Page(host) {
     override fun gone() {
         map?.destroy()
         map = null
+        player?.pause()
         closed = true
     }
 
@@ -70,7 +75,7 @@ class TripPage(host: Host, private val id: String) : Page(host) {
         body.removeAllViews()
         val wait = ui.card().apply { gravity = Gravity.CENTER_HORIZONTAL }
         wait.addView(ProgressBar(context).apply { tag = "spinner"; isIndeterminate = true })
-        wait.addView(ui.text(13.5f, "muted", ui.regular, "Reading the trip"), ui.gap(8).apply { width = ViewGroup.LayoutParams.WRAP_CONTENT })
+        wait.addView(ui.text(13.5f, "muted", ui.regular, "Loading trip…"), ui.gap(8).apply { width = ViewGroup.LayoutParams.WRAP_CONTENT })
         body.addView(wait, ui.gap(16))
         Bubble.paint(body, Look.current)
         val store = context.drive.store
@@ -86,7 +91,7 @@ class TripPage(host: Host, private val id: String) : Page(host) {
     private fun failed(e: Throwable) {
         body.removeAllViews()
         val card = ui.card()
-        card.addView(ui.row(R.drawable.ic_mdi_alert_outline, "Could not read the trip", e.message ?: e.javaClass.simpleName).first)
+        card.addView(ui.row(R.drawable.ic_mdi_alert_outline, "Can't open this trip", e.message ?: e.javaClass.simpleName).first)
         body.addView(card, ui.gap(16))
         Bubble.paint(body, Look.current)
     }
@@ -102,13 +107,13 @@ class TripPage(host: Host, private val id: String) : Page(host) {
         val moving = speed?.v?.filter { it > 2 }
         val tiles = listOf(
             Triple(R.drawable.ic_mdi_map_marker_distance, "Distance", Fmt.miles(data.distanceMi)),
-            Triple(R.drawable.ic_mdi_timer_outline, "Time", Fmt.minutes(duration)),
-            Triple(R.drawable.ic_mdi_speedometer_medium, "Moving average",
+            Triple(R.drawable.ic_mdi_timer_outline, "Duration", Fmt.minutes(duration)),
+            Triple(R.drawable.ic_mdi_speedometer_medium, "Average speed",
                 if (moving.isNullOrEmpty()) "—" else "%.0f mph".format(moving.average())),
             Triple(R.drawable.ic_mdi_speedometer, "Top speed", speed?.let { "%.0f mph".format(it.max) } ?: "—"),
-            Triple(R.drawable.ic_mdi_gas_station, "Fuel, estimated", if (data.gallons > 0) "%.2f gal".format(data.gallons) else "—"),
-            Triple(R.drawable.ic_mdi_leaf, "Economy", data.mpg?.let { "%.1f mpg".format(it) } ?: "—"),
-            Triple(R.drawable.ic_mdi_engine_outline, "Idling", Fmt.minutes(data.idleSeconds)),
+            Triple(R.drawable.ic_mdi_gas_station, "Fuel used (est.)", if (data.gallons > 0) "%.2f gal".format(data.gallons) else "—"),
+            Triple(R.drawable.ic_mdi_leaf, "Average MPG", data.mpg?.let { "%.1f mpg".format(it) } ?: "—"),
+            Triple(R.drawable.ic_mdi_engine_outline, "Idle time", Fmt.minutes(data.idleSeconds)),
             Triple(R.drawable.ic_mdi_car_wrench, "Trouble codes", if (data.codes.isEmpty()) "None" else data.codes.joinToString(" ")),
         ).map { (icon, name, value) ->
             val (card, v) = ui.tile(icon, name)
@@ -125,13 +130,21 @@ class TripPage(host: Host, private val id: String) : Page(host) {
             (0 until track.size step maxOf(1, track.size / 24)).map { doubleArrayOf(track.lon[it], track.lat[it]) })
         map?.destroy()
         map = null
+        val frame = android.widget.FrameLayout(context)
         if (onMap) {
             val m = TripMap(context, track, cursor)
             map = m
-            routeCard.addView(m)
+            frame.addView(m)
         } else {
-            routeCard.addView(RouteView(context).apply { set(track); this.cursor = this@TripPage.cursor })
+            frame.addView(RouteView(context).apply { set(track); this.cursor = this@TripPage.cursor })
         }
+        val p = player?.takeIf { it.duration == data.end - data.start } ?: TripPlayer(ui, data.start, data.end, cursor).also { player = it }
+        if (track.size >= 2) frame.addView(ui.iconButton(R.drawable.ic_mdi_fullscreen, "Full screen") {
+            host.push(MapPage(host, data, cursor, p, onMap) { at -> moment(data, at) })
+        }, android.widget.FrameLayout.LayoutParams(ui.dp(42), ui.dp(42), Gravity.TOP or Gravity.END).apply {
+            setMargins(0, ui.dp(8), ui.dp(8), 0)
+        })
+        routeCard.addView(frame)
         val look = Look.current
         val legend = android.text.SpannableStringBuilder()
         fun dot(colour: Int, word: String) {
@@ -142,22 +155,24 @@ class TripPage(host: Host, private val id: String) : Page(host) {
         }
         dot(look.accent2, "Start")
         dot(look.text, "End")
-        legend.append("Brighter is faster")
+        legend.append("Brighter = faster")
         routeCard.addView(ui.text(12.5f, "faint", ui.regular).apply { text = legend }, ui.gap(6))
         if (onMap) routeCard.addView(ui.text(11f, "faint", ui.regular, "© OpenStreetMap contributors"), ui.gap(4))
         else if (track.size >= 2) routeCard.addView(ui.text(12.5f, "faint", ui.regular,
-            "No map of this state on the phone: Settings → Maps downloads one."), ui.gap(4))
-        val readout = ui.text(13.5f, "muted", ui.regular, "Touch the route or a chart to see that moment")
-        routeCard.addView(readout, ui.gap(8))
+            "No offline map for this area. Download one in Settings → Offline maps."), ui.gap(4))
+        val readout = ui.oneLine(ui.text(13.5f, "muted", ui.regular, "Press play, or tap the route or a chart"))
+        routeCard.addView(readout, ui.gap(10))
+        routeCard.addView(p.view(), ui.gap(6))
         body.addView(routeCard, ui.gap(6))
         cursor.listen { at -> readout.text = if (at == null) "" else moment(data, at) }
+        cursor.at?.let { readout.text = moment(data, it) }
 
         engineCard(data)
 
         // The charts by the parts of the car: the ones that tell the drive at once, the rest of
         // each part behind a button. What only names the car or counts up is not drawn.
         val parts = Channels.grouped(data.channels.filterValues { it.size >= 2 }.keys).filterKeys { it != Group.CAR }
-        if (parts.isEmpty()) body.addView(ui.text(13.5f, "muted", ui.regular, "No readings in this trip"), ui.gap(16))
+        if (parts.isEmpty()) body.addView(ui.text(13.5f, "muted", ui.regular, "No sensor data in this trip"), ui.gap(16))
         for ((group, channels) in parts) {
             body.addView(ui.section(group.label, group.icon))
             val (main, more) = channels.partition { it.main }
@@ -183,11 +198,12 @@ class TripPage(host: Host, private val id: String) : Page(host) {
 
         // What happened.
         if (data.events.isNotEmpty()) {
-            body.addView(ui.section("Events", R.drawable.ic_mdi_flag_checkered))
+            body.addView(ui.section("Event log", R.drawable.ic_mdi_flag_checkered))
             val card = ui.card()
             // The engine said to be off as the key is turned is not news.
             val events = data.events.filterIndexed { i, e ->
-                !(e.kind == "engine" && e.detail == "off" && data.events.getOrNull(i - 1)?.let { it.kind == "ignition" && it.detail == "on" } == true) }
+                !(e.kind == "engine" && e.detail == "off" && data.events.getOrNull(i - 1)?.let { it.kind == "ignition" && it.detail == "on" } == true) &&
+                    words(e).isNotEmpty() }
             for (e in events.take(200)) {
                 val r = ui.horizontal().apply { setPadding(0, ui.dp(5), 0, ui.dp(5)) }
                 r.addView(ui.text(12.5f, "faint", ui.mono, Fmt.seconds(context, e.t)),
@@ -199,16 +215,17 @@ class TripPage(host: Host, private val id: String) : Page(host) {
         }
 
         // The file.
-        body.addView(ui.section("Trip file", R.drawable.ic_mdi_information_outline))
+        body.addView(ui.section("Details", R.drawable.ic_mdi_information_outline))
         val file = ui.card()
         val f = context.drive.store.dbFile(id)
         val facts = listOf(
-            "Readings" to Fmt.count(data.sampleCount.toLong()),
-            "Channels" to data.channels.size.toString(),
+            "Vehicle" to context.drive.prefs.vehicleOf(state ?: JSONObject()).title,
+            "Samples" to Fmt.count(data.sampleCount.toLong()),
+            "Sensors" to data.channels.size.toString(),
             "GPS points" to Fmt.count(data.track.size.toLong()),
-            "Dongle lines kept" to Fmt.count(data.rawCount),
-            "Size" to Fmt.bytes(f.length()),
-            "Id" to id,
+            "Raw OBD responses" to Fmt.count(data.rawCount),
+            "File size" to Fmt.bytes(f.length()),
+            "Trip ID" to id,
         ) + listOfNotNull(state?.optString("sha256")?.takeIf { it.isNotEmpty() }?.let { "SHA-256" to it.take(16) + "…" })
         for ((k, v) in facts) {
             val r = ui.horizontal().apply { setPadding(0, ui.dp(4), 0, ui.dp(4)) }
@@ -218,35 +235,32 @@ class TripPage(host: Host, private val id: String) : Page(host) {
         }
         val buttons = ui.horizontal()
         if (open) {
-            buttons.addView(ui.sub("Read again", R.drawable.ic_mdi_refresh) { load() })
+            buttons.addView(ui.sub("Refresh", R.drawable.ic_mdi_refresh) { load() })
         } else {
             if (state?.optString("state") == SEALED && context.drive.prefs.houseKey.isNotEmpty()) {
                 // A row of its own: three buttons do not fit across a phone.
-                file.addView(ui.sub("Send to the house", R.drawable.ic_mdi_home_assistant, on = true) { send() },
+                file.addView(ui.sub("Upload to Car Trips", R.drawable.ic_mdi_cloud_upload_outline, on = true) { send() },
                     ui.gap(10).apply { width = ViewGroup.LayoutParams.WRAP_CONTENT })
             }
-            buttons.addView(ui.sub("Copy to Downloads", R.drawable.ic_mdi_download) {
+            buttons.addView(ui.sub("Export", R.drawable.ic_mdi_export_variant) {
                 thread {
                     val res = runCatching { context.drive.store.export(context, id) }
                     host.activity.runOnUiThread {
-                        host.toast(res.fold({ "In Downloads/CVDrive: $it" }, { "Not copied: ${it.message}" }))
+                        host.toast(res.fold({ "Exported to Downloads/CVDrive: $it" }, { "Export failed: ${it.message}" }))
                     }
                 }
             }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = ui.dp(8) })
-            lateinit var delete: TextView
-            delete = ui.sub("Delete", R.drawable.ic_mdi_delete_outline) {
-                if (delete.tag == "danger-on") {
+            buttons.addView(ui.sub("Delete", R.drawable.ic_mdi_delete_outline) {
+                val uploaded = state?.optString("state") == SYNCED
+                ui.confirm(host.activity, "Delete this trip?",
+                    if (uploaded) "It's removed from the phone. The copy in Car Trips stays." else "It hasn't been uploaded yet, so it will be lost.",
+                    "Delete") {
                     context.drive.store.delete(id)
                     LauncherIcon.refresh(context)
                     host.toast("Trip deleted")
                     host.back()
-                } else {
-                    delete.tag = "danger-on"
-                    delete.text = "Tap again to delete"
-                    Bubble.paint(delete, Look.current)
                 }
-            }.apply { tag = "danger" }
-            buttons.addView(delete)
+            }.apply { tag = "danger" })
         }
         file.addView(buttons, ui.gap(10))
         body.addView(file, ui.gap(6))
@@ -255,14 +269,29 @@ class TripPage(host: Host, private val id: String) : Page(host) {
 
     /** An event as a person would say it; the file keeps it in full. */
     private fun words(e: TripEvent): String = when (e.kind) {
-        "ignition" -> "Key ${e.detail}"
+        "ignition" -> "Ignition ${e.detail}"
         "engine" -> if (e.detail == "on") "Engine started" else "Engine stopped"
-        "obd-connected" -> runCatching { JSONObject(e.detail).let { "ECU answered, ${it.getJSONArray("supported").length()} readings" } }.getOrDefault("ECU answered")
-        "inventory" -> "Everything read once, ${e.detail}"
+        "obd-connected" -> runCatching { JSONObject(e.detail).let { "Vehicle connected · ${it.getJSONArray("supported").length()} sensors" } }
+            .getOrDefault("Vehicle connected")
+        "inventory" -> "Full sensor scan · " + e.detail.replace("answers", "responses")
+        "warning" -> warning(e.detail)
         "trouble-codes" -> Regex("[PCBU][0-9A-F]{4}").findAll(e.detail).map { it.value }.distinct().joinToString(", ")
             .let { if (it.isEmpty()) "No trouble codes" else "Trouble codes: $it" }
         else -> e.kind.replace('-', ' ').replaceFirstChar { it.uppercase() } + if (e.detail.isEmpty()) "" else ": ${e.detail}"
     }
+
+    /** An alert as the notification said it; the moments it went quiet are left out. */
+    private fun warning(detail: String): String = runCatching {
+        val o = JSONObject(detail)
+        val rule = com.cvapp.drive.alert.Rule.values().first { it.key == o.getString("rule") }
+        val value = rule.format(o.getDouble("value"))
+        when (o.getString("kind")) {
+            "rise", "return" -> "Alert: ${rule.title} · $value"
+            "worse" -> "Alert: ${rule.title} · $value, getting worse"
+            "fall" -> "${rule.fallen} · $value"
+            else -> ""
+        }
+    }.getOrDefault("")
 
     private fun chartCard(data: TripData, c: Channel): View {
         val series = data.channels.getValue(c.name)
@@ -289,21 +318,21 @@ class TripPage(host: Host, private val id: String) : Page(host) {
         val f = TripFacts(data)
         if (f.starts == 0) return
         val lines = listOfNotNull(
-            "Engine ran" to Fmt.minutes(f.engineSeconds) + if (f.starts > 1) ", ${f.starts} starts" else "",
+            "Engine run time" to Fmt.minutes(f.engineSeconds) + if (f.starts > 1) ", ${f.starts} starts" else "",
             f.coolantAtStart?.let { at ->
                 "Warm-up" to when {
-                    !f.cold -> "Started warm, %.0f °F".format(at)
+                    !f.cold -> "Already warm, %.0f °F".format(at)
                     f.warmSeconds != null -> "%.0f °F to %.0f °F in %s".format(at, TripFacts.WARM_F, Fmt.minutes(f.warmSeconds))
-                    else -> "From %.0f °F, never got to %.0f °F".format(at, TripFacts.WARM_F)
+                    else -> "%.0f °F, didn't reach %.0f °F".format(at, TripFacts.WARM_F)
                 }
             },
-            f.coolantTop?.let { "Hottest coolant" to "%.0f °F".format(it) },
+            f.coolantTop?.let { "Max coolant temp" to "%.0f °F".format(it) },
             if (f.fuelStart != null && f.fuelEnd != null)
-                "Fuel level" to "%.0f %% to %.0f %%".format(f.fuelStart, f.fuelEnd) + (if (f.filled) ", filled up" else "") else null,
-            f.chargeVolts?.let { "Charging" to "%.1f V".format(it) },
-            f.restVolts?.let { "Battery before the start" to "%.1f V".format(it) + (f.crankVolts?.let { c -> ", down to %.1f V".format(c) } ?: "") },
-            f.outside?.let { "Outside" to "%.0f °F".format(it) },
-            data.channels["distance_since_clear"]?.v?.lastOrNull()?.let { "Codes last cleared" to Channels.words("distance_since_clear", it) + " ago" },
+                "Fuel level" to "%.0f %% to %.0f %%".format(f.fuelStart, f.fuelEnd) + (if (f.filled) ", refueled" else "") else null,
+            f.chargeVolts?.let { "Charging voltage" to "%.1f V".format(it) },
+            f.restVolts?.let { "Battery at start" to "%.1f V".format(it) + (f.crankVolts?.let { c -> ", %.1f V cranking".format(c) } ?: "") },
+            f.outside?.let { "Ambient temp" to "%.0f °F".format(it) },
+            data.channels["distance_since_clear"]?.v?.lastOrNull()?.let { "Since codes cleared" to Channels.words("distance_since_clear", it) },
         )
         body.addView(ui.section("Engine", R.drawable.ic_mdi_engine_outline))
         val card = ui.card()
@@ -319,18 +348,18 @@ class TripPage(host: Host, private val id: String) : Page(host) {
 
     private fun moment(data: TripData, at: Double): String = buildList {
         add(Fmt.seconds(context, at))
-        for (name in listOf("speed", "rpm", "engine_load", "coolant_temp")) {
+        for (name in listOf("speed", "rpm", "coolant_temp")) {
             val v = data.channels[name]?.at(at) ?: continue
             add(Channels.of(name).withUnit(v))
         }
-    }.joinToString("  ·  ")
+    }.joinToString(" · ")
 
     private fun send() {
-        host.toast("Sending…")
+        host.toast("Uploading…")
         thread {
             val left = runCatching { SyncJob.syncAll(context) }.getOrDefault(true)
             host.activity.runOnUiThread {
-                host.toast(if (left) "Not sent: is the phone on the home network?" else "Sent to the house")
+                host.toast(if (left) "Upload failed. Is the phone on the home Wi-Fi?" else "Uploaded to Car Trips")
                 if (!left) host.back()
             }
         }

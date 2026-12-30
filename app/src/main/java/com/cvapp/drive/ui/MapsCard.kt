@@ -36,7 +36,7 @@ class MapsCard(private val page: Page) {
         val card = ui.card()
         rows = ui.vertical()
         card.addView(rows)
-        card.addView(ui.sub("Add a state", R.drawable.ic_mdi_download, on = true) { add() },
+        card.addView(ui.sub("Download a state", R.drawable.ic_mdi_download, on = true) { add() },
             ui.gap(10).apply { width = LinearLayout.LayoutParams.WRAP_CONTENT })
         size = ui.text(12.5f, "faint", ui.regular, "")
         card.addView(size, ui.gap(10))
@@ -65,13 +65,13 @@ class MapsCard(private val page: Page) {
         // Asked for and not yet counted: no row in the store yet.
         for (code in (listOfNotNull(working) + asked).distinct().filter { c -> regions.none { it.code == c } }) {
             val (row, _, _) = ui.row(R.drawable.ic_mdi_map_outline, names[code] ?: code,
-                if (code == working) "Counting the map…" else "Waiting its turn", chevron = true) { open(code) }
+                if (code == working) "Calculating size…" else "Queued", chevron = true) { open(code) }
             rows.addView(row)
         }
         if (rows.childCount == 0) rows.addView(ui.text(14f, "muted", ui.regular,
-            "No maps yet: a trip shows its route on a plain background."))
-        size.text = if (regions.isEmpty()) "Main roads and towns of a state, for the trips' routes. Wi-Fi only." else
-            "Maps take ${Fmt.megabytes(store.bytesOnDisk())} on the phone."
+            "No offline maps. Routes are drawn without a map."))
+        size.text = if (regions.isEmpty()) "Main roads and towns by state, shown under trip routes. Downloads on Wi-Fi only." else
+            "Offline maps use ${Fmt.megabytes(store.bytesOnDisk())}."
         Bubble.paint(rows, Look.current)
     }
 
@@ -80,9 +80,9 @@ class MapsCard(private val page: Page) {
         return when {
             r.state == MapStore.DONE -> "Ready · ${Fmt.megabytes(r.total)}"
             r.code == working -> "Downloading · $pct % of ${Fmt.megabytes(r.total)}"
-            r.code in asked -> "Waiting its turn · $pct % so far"
-            r.state == MapStore.FAILED -> "Stopped at $pct %: ${r.message}"
-            else -> "Stopped at $pct %" + if (r.message.isNotEmpty()) " · ${r.message}" else ""
+            r.code in asked -> "Queued · $pct %"
+            r.state == MapStore.FAILED -> "Paused at $pct %: ${r.message}"
+            else -> "Paused at $pct %" + if (r.message.isNotEmpty()) " · ${r.message}" else ""
         }
     }
 
@@ -94,10 +94,10 @@ class MapsCard(private val page: Page) {
         var sheet: Dialog? = null
         sheet = ui.sheet(host.activity, name) { column ->
             column.addView(ui.text(14f, "muted", ui.regular,
-                if (r == null) "Counting the map…" else line(r, MapService.working, MapService.asked)), ui.gap(6))
+                if (r == null) "Calculating size…" else line(r, MapService.working, MapService.asked)), ui.gap(6))
             val buttons = ArrayList<View>()
             if (busy) {
-                buttons += ui.sub("Stop", R.drawable.ic_mdi_pause) {
+                buttons += ui.sub("Pause", R.drawable.ic_mdi_pause) {
                     MapService.stop(context)
                     sheet?.dismiss()
                 }
@@ -106,21 +106,15 @@ class MapsCard(private val page: Page) {
                     sheet?.dismiss()
                     download(code, r.total - r.done)
                 }
-                lateinit var delete: TextView
-                delete = ui.sub("Delete", R.drawable.ic_mdi_delete_outline) {
-                    if (delete.tag == "danger-on") {
-                        sheet?.dismiss()
+                buttons += ui.sub("Delete", R.drawable.ic_mdi_delete_outline) {
+                    sheet?.dismiss()
+                    ui.confirm(host.activity, "Delete the $name map?", "You can download it again later.", "Delete") {
                         thread {
                             context.drive.maps.delete(code)
-                            host.activity.runOnUiThread { host.toast("The map of $name is deleted"); tick() }
+                            host.activity.runOnUiThread { host.toast("$name map deleted"); tick() }
                         }
-                    } else {
-                        delete.tag = "danger-on"
-                        delete.text = "Tap again to delete"
-                        Bubble.paint(delete, Look.current)
                     }
                 }.apply { tag = "danger" }
-                buttons += delete
             }
             if (buttons.isNotEmpty()) column.addView(ui.grid(buttons, columns = buttons.size, gap = 8), ui.gap(16))
         }
@@ -137,9 +131,9 @@ class MapsCard(private val page: Page) {
     private fun list(visited: List<UsState>) {
         val have = context.drive.maps.regions().map { it.code }.toSet() + MapService.asked
         var sheet: Dialog? = null
-        sheet = ui.sheet(host.activity, "Add a state") { column ->
+        sheet = ui.sheet(host.activity, "Download a state") { column ->
             column.addView(ui.text(13f, "muted", ui.regular,
-                "Main roads and towns from OpenStreetMap, under the trips' routes. Downloads only on Wi-Fi."), ui.gap(6))
+                "Main roads and towns from OpenStreetMap, shown under trip routes. Downloads on Wi-Fi only."), ui.gap(6))
             fun group(title: String, states: List<UsState>) {
                 if (states.isEmpty()) return
                 column.addView(ui.text(13f, "muted", ui.semibold, title), ui.gap(16))
@@ -153,10 +147,10 @@ class MapsCard(private val page: Page) {
                 }
             }
             val onTrips = visited.filter { it.code !in have }
-            group("On your trips", onTrips)
+            group("Where you've driven", onTrips)
             group(if (onTrips.isEmpty()) "States" else "All states",
                 context.drive.states.filter { it.code !in have && it !in onTrips })
-            if (have.size >= context.drive.states.size) column.addView(ui.text(14f, "muted", ui.regular, "Every state is on the phone."), ui.gap(12))
+            if (have.size >= context.drive.states.size) column.addView(ui.text(14f, "muted", ui.regular, "All states are downloaded."), ui.gap(12))
         }
     }
 
@@ -166,7 +160,7 @@ class MapsCard(private val page: Page) {
         sheet = ui.sheet(host.activity, s.name) { column ->
             column.addView(ui.text(14f, "muted", ui.regular,
                 (if (bytes > 0) "About ${Fmt.megabytes(bytes)}. " else "") +
-                    "It downloads in the background, on Wi-Fi only; Stop keeps what came, Resume goes on from there."), ui.gap(6))
+                    "Downloads in the background on Wi-Fi. You can pause and resume."), ui.gap(6))
             column.addView(ui.grid(listOf(
                 ui.sub("Not now") { sheet?.dismiss() },
                 ui.sub("Download", R.drawable.ic_mdi_download, on = true) {
@@ -179,9 +173,9 @@ class MapsCard(private val page: Page) {
 
     private fun download(code: String, bytes: Long) {
         when {
-            !MapService.unmetered(context) -> host.toast("Maps download only on Wi-Fi: connect to Wi-Fi first")
+            !MapService.unmetered(context) -> host.toast("Maps download on Wi-Fi only. Connect to Wi-Fi first.")
             context.filesDir.usableSpace < bytes + bytes / 5 + 200L * 1048576 ->
-                host.toast("Not enough space on the phone: about ${Fmt.megabytes(bytes)} is needed")
+                host.toast("Not enough storage. About ${Fmt.megabytes(bytes)} is needed.")
             else -> {
                 MapService.get(context, code)
                 tick()

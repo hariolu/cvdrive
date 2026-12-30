@@ -16,23 +16,22 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
-import com.cvapp.drive.DriveService
 import com.cvapp.drive.Prefs
 import com.cvapp.drive.R
 import com.cvapp.drive.drive
-import com.cvapp.drive.trip.DriveState
 import com.cvapp.drive.trip.Live
 import com.cvapp.drive.trip.now
 import kotlin.math.abs
 
 /*
- * The drive as it happens: the dongle and the trip at the top, two readings large on
- * dials, a tile for each of the others with its last two minutes, and the trip computer.
- * Which readings and in what order is the driver's: hold one and drop it on another to
- * swap them; tap one for its last ten minutes, to show another reading there or to take
- * it off. Sideways, the dials and the trip sit on the left and the tiles on the right.
- * What the tab shows is read from the truck at least once a second while it is shown.
- * The moon opens the night view (NightPage).
+ * The dashboard: the vehicle and its connection in the header (the vehicle opens the
+ * switcher, the Bluetooth button the connection pop-up), two gauges large on dials, a
+ * tile for each of the others with its last two minutes, and the trip computer. Which
+ * gauges and in what order is the driver's: long-press one and drop it on another to
+ * swap them; tap one for its last ten minutes, to replace or remove it. In landscape the
+ * dials and the trip sit on the left and the tiles on the right. What the tab shows is
+ * read from the vehicle at least once a second while it is shown. The moon opens night
+ * mode (NightPage).
  */
 class LivePage(host: Host) : Page(host) {
     private val app get() = context.drive
@@ -43,17 +42,14 @@ class LivePage(host: Host) : Page(host) {
     private class Tile(val name: String, val value: TextView, val spark: SparkView)
 
     private lateinit var frame: FrameLayout
-    private lateinit var statusIcon: ImageView
-    private lateinit var statusName: TextView
-    private lateinit var statusLine: TextView
-    private lateinit var action: TextView
+    private lateinit var title: VehicleTitle
+    private lateinit var connection: ImageView
     private var scroller: ScrollView? = null
     private var slots: List<String> = emptyList()
     private var shown: Set<String> = emptySet()
     private val dials = mutableListOf<Pair<String, GaugeView>>()
     private val tiles = mutableListOf<Tile>()
     private val tripStats = mutableMapOf<String, TextView>()
-    private var shownAction = ""
     private var tripStarted: Pair<String, Double>? = null
     private var swapped: Pair<Int, Int>? = null
     private var edge = 0
@@ -75,7 +71,6 @@ class LivePage(host: Host) : Page(host) {
         dials.clear()
         tiles.clear()
         tripStats.clear()
-        shownAction = ""
         frame.removeAllViews()
         frame.addView(if (sideways) sidewaysLayout() else uprightLayout(),
             FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
@@ -92,13 +87,9 @@ class LivePage(host: Host) : Page(host) {
 
     private fun uprightLayout(): View {
         val column = ui.vertical().apply { setPadding(ui.dp(16), ui.dp(20), ui.dp(16), ui.dp(28)) }
-        val head = ui.horizontal()
-        head.addView(ui.text(30f, "text", ui.display, "Drive"), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        head.addView(quickButtons())
-        column.addView(head)
-        column.addView(statusCard(), ui.gap(16))
-        column.addView(dialCard(), ui.gap(10))
-        column.addView(ui.section("Readings", R.drawable.ic_mdi_gauge))
+        column.addView(header())
+        column.addView(dialCard(), ui.gap(16))
+        column.addView(ui.section("Gauges", R.drawable.ic_mdi_gauge))
         column.addView(tileGrid(2), ui.gap(6))
         column.addView(editRow(), ui.gap(10))
         column.addView(ui.section("Trip", R.drawable.ic_mdi_map_marker_distance))
@@ -115,12 +106,7 @@ class LivePage(host: Host) : Page(host) {
 
     private fun sidewaysLayout(): View {
         val root = ui.vertical().apply { setPadding(ui.dp(12), ui.dp(10), ui.dp(12), ui.dp(6)) }
-        val top = ui.horizontal()
-        top.addView(statusCard(), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        top.addView(quickButtons(), LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-            marginStart = ui.dp(10)
-        })
-        root.addView(top)
+        root.addView(header())
         val body = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
         val left = ui.vertical()
         left.addView(dialCard())
@@ -146,38 +132,30 @@ class LivePage(host: Host) : Page(host) {
 
     // The parts.
 
-    private fun quickButtons(): View {
-        val row = ui.horizontal()
-        row.addView(ui.iconButton(R.drawable.ic_mdi_screen_rotation, if (sideways) "Turn to portrait" else "Turn to landscape") { turn() })
-        row.addView(ui.iconButton(R.drawable.ic_mdi_weather_night, "Night view") { host.push(NightPage(host)) },
+    /** The vehicle and its connection on the left (a tap switches vehicles), the connection, turn and night buttons on the right. */
+    private fun header(): View {
+        val head = ui.horizontal()
+        title = VehicleTitle(host) { relayout() }
+        head.addView(title.view, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        connection = Connection.button(host)
+        head.addView(connection, LinearLayout.LayoutParams(ui.dp(42), ui.dp(42)).apply { marginStart = ui.dp(10) })
+        head.addView(ui.iconButton(R.drawable.ic_mdi_screen_rotation, if (sideways) "Rotate to portrait" else "Rotate to landscape") { turn() },
             LinearLayout.LayoutParams(ui.dp(42), ui.dp(42)).apply { marginStart = ui.dp(8) })
-        return row
+        head.addView(ui.iconButton(R.drawable.ic_mdi_weather_night, "Night mode") { host.push(NightPage(host)) },
+            LinearLayout.LayoutParams(ui.dp(42), ui.dp(42)).apply { marginStart = ui.dp(8) })
+        return head
     }
 
-    /** Upright to sideways and back; "with the phone" is in Settings. */
+    /** Portrait to landscape and back; Auto is in Settings. */
     private fun turn() {
         prefs.orientation = if (sideways) "upright" else "sideways"
         host.applyScreen()
     }
 
-    private fun statusCard(): View {
-        val status = ui.horizontal("card").apply { setPadding(ui.dp(10), ui.dp(10), ui.dp(10), ui.dp(10)) }
-        statusIcon = ui.icon(R.drawable.ic_mdi_bluetooth, size = 42)
-        status.addView(statusIcon)
-        val words = ui.vertical().apply { setPadding(ui.dp(12), 0, ui.dp(8), 0) }
-        statusName = ui.oneLine(ui.text(16f, "text", ui.semibold, "Dongle"))
-        statusLine = ui.text(13.5f, "muted", ui.regular, "").apply { maxLines = 2 }
-        words.addView(statusName)
-        words.addView(statusLine, ui.lp().apply { topMargin = ui.dp(4) })
-        status.addView(words, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        action = ui.sub("Connect", on = true) { press() }
-        status.addView(action)
-        return status
-    }
-
     private fun dialCard(): View {
         val card = ui.horizontal("card").apply {
-            setPadding(ui.dp(6), ui.dp(10), ui.dp(6), ui.dp(2))
+            // The dials keep the same space above their scale and under their names (GaugeView.PAD_DP).
+            setPadding(ui.dp(8), ui.dp(10), ui.dp(8), ui.dp(10))
             gravity = Gravity.TOP
         }
         for (i in 0 until Slots.DIALS) {
@@ -219,7 +197,7 @@ class LivePage(host: Host) : Page(host) {
                 setImageResource(c.icon)
                 tag = "muted"
             }, LinearLayout.LayoutParams(ui.dp(16), ui.dp(16)))
-            head.addView(ui.oneLine(ui.text(12.5f, "muted", ui.medium, c.label)),
+            head.addView(ui.shrink(ui.text(12.5f, "muted", ui.medium, c.label), 9f),
                 LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = ui.dp(6) })
             card.addView(head)
             val value = ui.oneLine(ui.text(24f, "text", ui.semibold, "—"))
@@ -236,25 +214,23 @@ class LivePage(host: Host) : Page(host) {
     private fun editRow(): View {
         val box = ui.vertical()
         val buttons = ui.horizontal()
-        buttons.addView(ui.sub("Add a reading", R.drawable.ic_mdi_plus) { pick(null) },
+        buttons.addView(ui.sub("Add gauge", R.drawable.ic_mdi_plus) { pick(null) },
             LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        if (slots != Prefs.DEFAULT_SLOTS) buttons.addView(ui.sub("Defaults", R.drawable.ic_mdi_restore) {
+        if (slots != Prefs.DEFAULT_SLOTS) buttons.addView(ui.sub("Reset layout", R.drawable.ic_mdi_restore) {
             prefs.driveSlots = Prefs.DEFAULT_SLOTS
             relayout()
         }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = ui.dp(8) })
         box.addView(buttons)
-        box.addView(ui.text(12.5f, "faint", ui.regular,
-            "Hold a reading and drop it on another to swap them. Tap one for its last ten minutes, " +
-                "to show another reading there or to take it off."), ui.gap(8))
+        box.addView(ui.text(12.5f, "faint", ui.regular, "Long-press a gauge to move it. Tap it to replace or remove it."), ui.gap(8))
         return box
     }
 
     private fun tripCard(): View {
         val card = ui.card()
-        val views = listOf("distance" to "Distance", "time" to "Time", "fuel" to "Fuel used",
-            "mpg" to "Economy", "top" to "Top speed", "gps" to "GPS").map { (key, label) ->
+        val views = listOf("distance" to "Distance", "time" to "Duration", "fuel" to "Fuel used",
+            "mpg" to "Average MPG", "top" to "Top speed", "gps" to "GPS").map { (key, label) ->
             val box = ui.vertical()
-            box.addView(ui.oneLine(ui.text(11.5f, "muted", ui.medium, label)))
+            box.addView(ui.shrink(ui.text(11.5f, "muted", ui.medium, label), 9.5f), ui.lp())
             val v = ui.oneLine(ui.text(17f, "text", ui.semibold, "—"))
             box.addView(v, ui.lp().apply { topMargin = ui.dp(3) })
             tripStats[key] = v
@@ -360,63 +336,17 @@ class LivePage(host: Host) : Page(host) {
     /** A reading to show at [index], or to add when it is null. */
     private fun pick(index: Int?) {
         Readings.pick(host, live, slots, slots.getOrNull(index ?: -1),
-            if (index != null) "A reading shown elsewhere on the tab changes places with this one." else null) { name ->
+            if (index != null) "A gauge already on the dashboard swaps places with this one." else null) { name ->
             prefs.driveSlots = Slots.put(prefs.driveSlots, index, name)
             relayout()
         }
     }
 
-    // The dongle's button.
-
-    /** Nearby devices not yet allowed: nothing can reach a Bluetooth dongle until it is. */
-    private fun blocked(): Boolean = prefs.dongleKind != "tcp" &&
-        context.checkSelfPermission(android.Manifest.permission.BLUETOOTH_CONNECT) != android.content.pm.PackageManager.PERMISSION_GRANTED
-
-    private fun press() {
-        val s = recorder.state.value
-        if (blocked()) {
-            host.askPermissions()
-            return
-        }
-        if (s.dongle == "idle" || s.dongle == "error") {
-            if (prefs.dongleAddress == null && prefs.dongleKind != "tcp") {
-                host.pair(false)
-                return
-            }
-            DriveService.send(context, DriveService.ACTION_START)
-        } else {
-            DriveService.send(context, DriveService.ACTION_STOP)
-        }
-    }
-
     override fun tick(n: Long) {
         val s = recorder.state.value
-        val tcp = prefs.dongleKind == "tcp"
-        statusName.text = if (tcp) "Test dongle" else prefs.dongleName.ifEmpty { if (prefs.dongleAddress == null) "No dongle" else "Dongle" }
-        statusLine.text = statusText(s)
-        val connected = s.dongle == "connected" || s.dongle == "no-ecu"
-        statusIcon.setImageResource(when {
-            s.tripId != null -> R.drawable.ic_mdi_record_circle_outline
-            connected -> R.drawable.ic_mdi_bluetooth_connect
-            s.dongle == "error" -> R.drawable.ic_mdi_bluetooth_off
-            else -> R.drawable.ic_mdi_bluetooth
-        })
-        val iconTag = if (connected || s.tripId != null) "icon-on" else "icon"
-        if (statusIcon.tag != iconTag) {
-            statusIcon.tag = iconTag
-            Bubble.paint(statusIcon, Look.current)
-        }
-        val wanted = when {
-            blocked() -> "Allow"
-            s.dongle == "idle" || s.dongle == "error" -> if (prefs.dongleAddress == null && !tcp) "Pair" else "Connect"
-            else -> "Stop"
-        }
-        if (wanted != shownAction) {
-            shownAction = wanted
-            action.text = wanted
-            action.tag = if (wanted == "Stop") "sub" else "sub-on"
-            Bubble.paint(action, Look.current)
-        }
+        val status = Connection.status(host)
+        title.set(prefs.current.title, status.title)
+        Connection.paint(connection, status)
 
         val look = Look.current
         val active = app.watch.active()
@@ -450,8 +380,8 @@ class LivePage(host: Host) : Page(host) {
         tripStats["top"]?.text = if (trip == null) "—" else "%.0f mph".format(live.topMph)
         tripStats["gps"]?.text = when {
             trip == null -> "Off"
-            s.gpsFix -> "Fix"
-            else -> "No fix"
+            s.gpsFix -> "Fixed"
+            else -> "Searching"
         }
 
         // What is shown is read at least once a second, for as long as the tab keeps ticking.
@@ -476,22 +406,6 @@ class LivePage(host: Host) : Page(host) {
         live.focusUntil = 0.0
         endDrag()
         host.keepScreenOn(false)
-    }
-
-    private fun statusText(s: DriveState): String {
-        val rate = s.readsPerS?.let { " · %.1f readings a second".format(it) } ?: ""
-        return when {
-            blocked() -> "Allow Nearby devices so CVDrive can reach the dongle"
-            s.tripId != null && s.holding -> "Engine off · the trip stays open 10 min"
-            s.tripId != null -> "Recording$rate"
-            s.dongle == "connected" -> "The ECU answers$rate"
-            s.dongle == "no-ecu" -> "Connected · waiting for the ignition"
-            s.dongle == "connecting" -> "Connecting…"
-            s.dongle == "looking" -> "Not in reach · looking for it"
-            s.dongle == "error" -> s.detail.ifEmpty { "Could not connect" }
-            prefs.dongleAddress == null && prefs.dongleKind != "tcp" -> "Not paired yet"
-            else -> "Wakes by itself when the dongle is in reach"
-        }
     }
 
     companion object {
@@ -526,8 +440,8 @@ object LiveSheet {
                 return v
             }
             nowV = stat("Now")
-            low = stat("Low, 10 min")
-            high = stat("High, 10 min")
+            low = stat("Lowest (10 min)")
+            high = stat("Highest (10 min)")
             column.addView(row, ui.gap(14))
             chart = ChartView(host.activity, ui.medium).apply {
                 unit = c.unit
@@ -536,9 +450,9 @@ object LiveSheet {
             column.addView(chart, ui.lp(height = ui.dp(220)).apply { topMargin = ui.dp(14) })
             if (replace != null || remove != null) {
                 val buttons = ui.horizontal()
-                if (replace != null) buttons.addView(ui.sub("Show another", R.drawable.ic_mdi_swap_horizontal) { then(replace) },
+                if (replace != null) buttons.addView(ui.sub("Replace", R.drawable.ic_mdi_swap_horizontal) { then(replace) },
                     LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-                if (remove != null) buttons.addView(ui.sub("Take off", R.drawable.ic_mdi_delete_outline) { then(remove) }.apply { tag = "danger" },
+                if (remove != null) buttons.addView(ui.sub("Remove", R.drawable.ic_mdi_delete_outline) { then(remove) }.apply { tag = "danger" },
                     LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { if (replace != null) marginStart = ui.dp(8) })
                 column.addView(buttons, ui.gap(16))
             }

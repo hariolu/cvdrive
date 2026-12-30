@@ -45,19 +45,27 @@ enum class Rule(
     val decimals: Int,
 ) {
     // Normal is 195-220 °F, the fan comes in about 210.
-    COOLANT("coolant", "Engine hot", "Engine cooled down", "coolant_temp", "Coolant", "°F", true, 230.0, 5.0, 200.0, 260.0,
+    COOLANT("coolant", "High coolant temperature", "Coolant temperature normal", "coolant_temp", "Coolant", "°F", true, 230.0, 5.0, 200.0, 260.0,
         5.0, 5.0, 10.0, 10.0, 0.0, 0),
     // The truck charges at 13.0 V (measured 2026-11-03); the battery alone is under 12.7.
-    CHARGING("charging", "Not charging", "Charging again", "battery_voltage", "Battery", "V", false, 12.5, 0.1, 11.5, 13.5,
+    CHARGING("charging", "Battery not charging", "Battery charging again", "battery_voltage", "Battery", "V", false, 12.5, 0.1, 11.5, 13.5,
         20.0, 0.3, 0.5, 10.0, 0.0, 1),
     // The level moves with the slosh, so a minute of readings.
-    FUEL("fuel", "Fuel low", "Fuel back up", "fuel_level", "Fuel", "%", false, 15.0, 5.0, 5.0, 40.0,
+    FUEL("fuel", "Low fuel", "Fuel level OK", "fuel_level", "Fuel", "%", false, 15.0, 5.0, 5.0, 40.0,
         30.0, 5.0, 0.0, null, 60.0, 0);
 
     fun format(v: Double): String = "%.${decimals}f".format(v) + if (unit == "%") "%" else " $unit"
 
-    /** "over 230 °F", "under 12.5 V". */
-    fun past(line: Double): String = (if (above) "over " else "under ") + format(line)
+    /** "above 230 °F", "below 12.5 V". */
+    fun past(line: Double): String = (if (above) "above " else "below ") + format(line)
+
+    /** What the setting is called on the vehicle's page. */
+    val setting: String
+        get() = when (this) {
+            COOLANT -> "High coolant temperature"
+            CHARGING -> "Battery not charging"
+            FUEL -> "Low fuel"
+        }
 
     /** [v] on the step's grid and within the rule's bounds: what − and + give. */
     fun clamp(v: Double): Double = (Math.round(v / step) * step).coerceIn(lowest, highest).let { Math.round(it * 100) / 100.0 }

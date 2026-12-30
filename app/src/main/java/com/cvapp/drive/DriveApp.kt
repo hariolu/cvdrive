@@ -14,6 +14,7 @@ import com.cvapp.drive.map.UsState
 import com.cvapp.drive.trip.Recorder
 import com.cvapp.drive.trip.SEALED
 import com.cvapp.drive.trip.TripStore
+import com.cvapp.drive.vehicle.Garage
 import java.io.File
 import kotlin.concurrent.thread
 
@@ -37,6 +38,7 @@ class DriveApp : Application() {
     override fun onCreate() {
         super.onCreate()
         prefs = Prefs(this)
+        prefs.onVin = { Garage.identify(this, it.id) }
         journal = Journal(File(filesDir, "journal.txt"))
         journal.started(this, BuildConfig.VERSION_NAME)
         store = TripStore(File(filesDir, "trips"))
@@ -49,6 +51,7 @@ class DriveApp : Application() {
         recorder.journal = { journal.tail() }
         recorder.onOpened = { id ->
             journal.note("trip $id opened")
+            store.tag(id, "vehicle", prefs.current.id)
             // If the process dies with the trip open, this job starts it again: the trip is closed and handed over.
             SyncJob.schedule(this, SyncJob.RETRY_MS)
         }
@@ -63,12 +66,13 @@ class DriveApp : Application() {
         recorder.onCodes = { codes -> runCatching { watch.codes(codes) }.onFailure { e -> Log.w("CVDrive", "codes notice: $e") } }
 
         getSystemService(NotificationManager::class.java).createNotificationChannel(
-            NotificationChannel(CHANNEL_DRIVE, "Recording", NotificationManager.IMPORTANCE_LOW).apply {
-                description = "Shown while CVDrive holds the dongle or records a trip"
+            NotificationChannel(CHANNEL_DRIVE, "Connection status", NotificationManager.IMPORTANCE_LOW).apply {
+                description = "Shown while CVDrive is connected to the OBD adapter or recording a trip"
                 setShowBadge(false)
             }
         )
         Notify.channels(this)
+        thread { Garage.catchUp(this) }
         if (store.trips(SEALED).isNotEmpty()) SyncJob.schedule(this)
         // Not at once: a tap on the icon may be what started the process, and its screen comes next.
         Handler(Looper.getMainLooper()).postDelayed({ thread { LauncherIcon.refresh(this) } }, 3000)

@@ -49,6 +49,13 @@ class Ui(val context: Context) {
         ellipsize = TextUtils.TruncateAt.END
     }
 
+    /** One line that steps its size down to [leastSp] before it is cut short; its width must be set by its parent. */
+    fun shrink(view: TextView, leastSp: Float) = oneLine(view).apply {
+        val most = textSize.toInt()
+        val least = (leastSp * resources.displayMetrics.scaledDensity).toInt().coerceAtMost(most - 1)
+        setAutoSizeTextTypeUniformWithConfiguration(least, most, 1, android.util.TypedValue.COMPLEX_UNIT_PX)
+    }
+
     fun vertical(tag: String? = null) = LinearLayout(context).apply {
         orientation = LinearLayout.VERTICAL
         this.tag = tag
@@ -171,7 +178,8 @@ class Ui(val context: Context) {
             setCompoundDrawablesRelativeWithIntrinsicBounds(iconRes, 0, 0, 0)
             compoundDrawablePadding = dp(8)
         }
-        maxLines = 1
+        // One line: a long label steps down in size before it is cut short.
+        shrink(this, 11f)
         isClickable = true
         setOnClickListener { onTap() }
     }
@@ -186,6 +194,29 @@ class Ui(val context: Context) {
         layoutParams = LinearLayout.LayoutParams(dp(42), dp(42))
         isClickable = true
         setOnClickListener { onTap() }
+    }
+
+    /** A text field on the card's soft plate. */
+    fun field(hint: String, type: Int = android.text.InputType.TYPE_CLASS_TEXT) = android.widget.EditText(context).apply {
+        tag = "field"
+        this.hint = hint
+        textSize = 15f
+        typeface = regular
+        inputType = type
+        isSingleLine = true
+        setPadding(dp(14), dp(12), dp(14), dp(12))
+    }
+
+    /** A question before something that cannot be undone: Cancel, and the action in red when [danger]. */
+    fun confirm(activity: Activity, title: String, message: String, action: String, danger: Boolean = true, then: () -> Unit) {
+        lateinit var dialog: Dialog
+        dialog = sheet(activity, title) { column ->
+            column.addView(text(14.5f, "muted", regular, message), gap(8))
+            column.addView(grid(listOf(
+                sub("Cancel") { dialog.dismiss() },
+                sub(action, on = !danger) { dialog.dismiss(); then() }.apply { if (danger) tag = "danger-on" },
+            ), columns = 2, gap = 8), gap(18))
+        }
     }
 
     fun separator() = View(context).apply {

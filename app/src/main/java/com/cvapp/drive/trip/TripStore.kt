@@ -200,6 +200,12 @@ class TripStore(val folder: File) {
         if (!tmp.renameTo(stateFile(id))) throw java.io.IOException("could not write the state of $id")
     }
 
+    /** One more fact on a trip's state, such as the vehicle it was recorded in; the trip's file is not touched. */
+    @Synchronized
+    fun tag(id: String, key: String, value: String) {
+        readState(id)?.let { writeState(id, it.put(key, value)) }
+    }
+
     fun readState(id: String): JSONObject? = try {
         JSONObject(stateFile(id).readText())
     } catch (_: Exception) {

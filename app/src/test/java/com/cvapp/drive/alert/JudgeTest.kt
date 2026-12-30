@@ -95,8 +95,8 @@ class JudgeTest {
         val charging = run(judge, List(25) { 12.3 }, rule = Rule.CHARGING)
         assertEquals(listOf(Kind.RISE), kinds(charging))
         assertEquals(20, charging[0].first)
-        assertEquals("under 12.5 V", Rule.CHARGING.past(12.5))
-        assertEquals("over 230 °F", Rule.COOLANT.past(230.0))
+        assertEquals("below 12.5 V", Rule.CHARGING.past(12.5))
+        assertEquals("above 230 °F", Rule.COOLANT.past(230.0))
         assertEquals("15%", Rule.FUEL.format(15.0))
         // Fuel low needs no running engine.
         val fuel = run(Judge(), List(35) { 12.0 }, rule = Rule.FUEL, running = 0.0)

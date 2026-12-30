@@ -158,6 +158,8 @@ class Elm:
             data = computed(cmd[2:], v)
             if data is not None:
                 return [f"41{cmd[2:]}{data}"]
+        if cmd == "0902" and self.truck.vin:
+            return vin_frames(self.truck.vin)
         scene = "idle" if v["running"] else "engine_stopped"
         for s in (scene, "first_seconds"):
             if cmd in SNAPSHOT[s]:
@@ -277,6 +279,12 @@ async def tick(truck, clients, args):
         await asyncio.sleep(1)
 
 
+def vin_frames(vin):
+    """Mode 09 PID 02 as a CAN ECU sends it: 20 bytes in three ISO-TP frames."""
+    h = vin.encode("ascii").hex().upper()
+    return ["014", "0:490201" + h[:6], "1:" + h[6:20], "2:" + h[20:34]]
+
+
 async def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--port", type=int, default=35000)
@@ -286,8 +294,12 @@ async def main():
     parser.add_argument("--hot", action="store_true", help="the engine overheats: coolant from 205 to 245 °F")
     parser.add_argument("--fuel", type=float, default=62.0, help="the fuel level at the start, %%")
     parser.add_argument("--volts", type=float, default=14.12, help="the voltage with the engine running")
+    parser.add_argument("--vin", default="", help="another VIN to report (17 characters), to play a second vehicle")
     args = parser.parse_args()
+    if args.vin and len(args.vin) != 17:
+        parser.error("a VIN has 17 characters")
     truck = Truck(args.loop, hot=args.hot, fuel=args.fuel, volts=args.volts)
+    truck.vin = args.vin.upper()
     clients = set()
     server = await asyncio.start_server(lambda r, w: serve_client(truck, clients, r, w), "127.0.0.1", args.port)
     print(f"Fake truck on 127.0.0.1:{args.port} (the emulator's 10.0.2.2:{args.port}). "

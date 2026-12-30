@@ -97,7 +97,7 @@ class NightPage(host: Host) : Page(host) {
             isClickable = true
         }
         val row = ui.horizontal().apply { gravity = Gravity.CENTER_VERTICAL }
-        row.addView(ui.iconButton(R.drawable.ic_mdi_close, "Close the night view") { host.back() })
+        row.addView(ui.iconButton(R.drawable.ic_mdi_close, "Close night mode") { host.back() })
         row.addView(View(context), LinearLayout.LayoutParams(0, 1, 1f))
         row.addView(ui.iconButton(R.drawable.ic_mdi_brightness_5, "Dimmer") { step(-1) })
         level = ui.text(14f, "muted", ui.semibold).apply {
@@ -107,9 +107,9 @@ class NightPage(host: Host) : Page(host) {
         row.addView(level)
         row.addView(ui.iconButton(R.drawable.ic_mdi_brightness_7, "Brighter") { step(1) })
         row.addView(View(context), LinearLayout.LayoutParams(0, 1, 1f))
-        row.addView(ui.iconButton(R.drawable.ic_mdi_screen_rotation, if (sideways) "Turn to portrait" else "Turn to landscape") { turn() })
+        row.addView(ui.iconButton(R.drawable.ic_mdi_screen_rotation, if (sideways) "Rotate to portrait" else "Rotate to landscape") { turn() })
         if (slots.size < Slots.NIGHT_MOST) {
-            row.addView(ui.iconButton(R.drawable.ic_mdi_plus, "Add a reading") { pick(null) },
+            row.addView(ui.iconButton(R.drawable.ic_mdi_plus, "Add gauge") { pick(null) },
                 LinearLayout.LayoutParams(ui.dp(42), ui.dp(42)).apply { marginStart = ui.dp(8) })
         }
         bar.addView(row)
@@ -121,7 +121,7 @@ class NightPage(host: Host) : Page(host) {
     /** What a tap on a figure does, at the foot of the screen, where the figures leave room. */
     private fun hint(): View {
         hint = ui.text(13f, "muted", ui.regular,
-            "Tap a reading for its last ten minutes, to show another there or to take it off.").apply {
+            "Tap a gauge to replace or remove it.").apply {
             gravity = Gravity.CENTER_HORIZONTAL
             background = GradientDrawable(GradientDrawable.Orientation.BOTTOM_TOP,
                 intArrayOf(Color.BLACK, Color.BLACK, Color.argb(0xD9, 0, 0, 0), Color.TRANSPARENT))
@@ -168,7 +168,7 @@ class NightPage(host: Host) : Page(host) {
     private fun pick(index: Int?) {
         keepBar()
         Readings.pick(host, live, slots, slots.getOrNull(index ?: -1),
-            if (index != null) "A reading shown elsewhere in the night view changes places with this one." else null) { name ->
+            if (index != null) "A gauge already in night mode swaps places with this one." else null) { name ->
             prefs.nightSlots = Slots.put(prefs.nightSlots, index, name, Slots.NIGHT_MOST)
             fill()
         }
