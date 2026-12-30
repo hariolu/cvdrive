@@ -148,7 +148,7 @@ class LivePage(host: Host) : Page(host) {
 
     private fun quickButtons(): View {
         val row = ui.horizontal()
-        row.addView(ui.iconButton(R.drawable.ic_mdi_screen_rotation, if (sideways) "Turn upright" else "Turn sideways") { turn() })
+        row.addView(ui.iconButton(R.drawable.ic_mdi_screen_rotation, if (sideways) "Turn to portrait" else "Turn to landscape") { turn() })
         row.addView(ui.iconButton(R.drawable.ic_mdi_weather_night, "Night view") { host.push(NightPage(host)) },
             LinearLayout.LayoutParams(ui.dp(42), ui.dp(42)).apply { marginStart = ui.dp(8) })
         return row

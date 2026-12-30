@@ -87,7 +87,7 @@ class Prefs(context: Context) : ObdMemory {
 
     // The screen.
 
-    /** "phone": as Android turns it; "upright"; "sideways". */
+    /** "phone" (Auto): as Android turns it; "upright" (Portrait); "sideways" (Landscape). The keys stay, the words changed. */
     var orientation: String
         get() = p.getString("screen_orientation", "phone") ?: "phone"
         set(v) = p.edit().putString("screen_orientation", v).apply()

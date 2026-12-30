@@ -107,7 +107,7 @@ class NightPage(host: Host) : Page(host) {
         row.addView(level)
         row.addView(ui.iconButton(R.drawable.ic_mdi_brightness_7, "Brighter") { step(1) })
         row.addView(View(context), LinearLayout.LayoutParams(0, 1, 1f))
-        row.addView(ui.iconButton(R.drawable.ic_mdi_screen_rotation, if (sideways) "Turn upright" else "Turn sideways") { turn() })
+        row.addView(ui.iconButton(R.drawable.ic_mdi_screen_rotation, if (sideways) "Turn to portrait" else "Turn to landscape") { turn() })
         if (slots.size < Slots.NIGHT_MOST) {
             row.addView(ui.iconButton(R.drawable.ic_mdi_plus, "Add a reading") { pick(null) },
                 LinearLayout.LayoutParams(ui.dp(42), ui.dp(42)).apply { marginStart = ui.dp(8) })

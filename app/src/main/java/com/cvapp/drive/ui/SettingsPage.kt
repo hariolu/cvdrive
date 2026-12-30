@@ -267,7 +267,7 @@ class SettingsPage(host: Host) : Page(host) {
         val prefs = context.drive.prefs
         val card = ui.card()
         card.addView(ui.text(13f, "muted", ui.medium, "Turn the screen"))
-        val choices = listOf("phone" to "Auto", "upright" to "Upright", "sideways" to "Sideways")
+        val choices = listOf("phone" to "Auto", "upright" to "Portrait", "sideways" to "Landscape")
         val subs = mutableListOf<TextView>()
         choices.forEach { (key, label) ->
             subs += ui.sub(label, on = prefs.orientation == key) {
@@ -281,7 +281,7 @@ class SettingsPage(host: Host) : Page(host) {
         }
         card.addView(ui.grid(subs, columns = 3, gap = 6), ui.gap(8))
         card.addView(ui.text(12.5f, "faint", ui.regular,
-            "Auto follows Android's auto-rotate. The Drive tab's turn button goes between upright and sideways."), ui.gap(8))
+            "Auto follows Android's auto-rotate. The Drive tab's turn button goes between portrait and landscape."), ui.gap(8))
         card.addView(ui.separator())
         card.addView(switchRow(R.drawable.ic_mdi_cellphone, "Keep the screen on", "While Drive or the night view is shown and the ECU answers",
             prefs.keepScreenOn) { prefs.keepScreenOn = it }.first)
