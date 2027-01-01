@@ -115,6 +115,22 @@ fun decodeCodes(bodyIn: String): List<String> {
     return codes
 }
 
+/**
+ * The VIN in the answer to 0902, or "". On CAN it is one long reply. On the buses before
+ * it (J1850, ISO 9141, KWP) it comes as five numbered lines of four characters, padded
+ * with zeros; with a line missing there is no VIN rather than a part of one.
+ */
+fun vinOf(lines: List<String>): String {
+    fun text(bytes: List<Byte>) = bytes.map { it.toInt() and 0xFF }.filter { it in 33..126 }.map { it.toChar() }.joinToString("")
+    val found = replies(lines, "4902").mapNotNull { hexBytes(it)?.toList() }
+    val numbered = found.filter { it.size == 5 && it[0] in 1..9 }
+    if (numbered.isNotEmpty()) {
+        val whole = numbered.distinctBy { it[0] }.sortedBy { it[0] }.flatMap { it.drop(1) }
+        return text(whole).takeIf { it.length == 17 } ?: ""
+    }
+    return found.map { text(it) }.firstOrNull { it.isNotEmpty() }?.takeLast(17) ?: ""
+}
+
 class Elm327(
     private val link: Link,
     private val timeoutMs: Long = 4000,
@@ -296,14 +312,7 @@ class Elm327(
     suspend fun pendingCodes() = codes("07", "47")
     suspend fun permanentCodes() = codes("0A", "4A")
 
-    suspend fun vin(): String {
-        for (reply in replies(ask("0902", 6000), "4902")) {
-            val data = hexBytes(reply) ?: continue
-            val text = data.map { it.toInt() and 0xFF }.filter { it in 33..126 }.map { it.toChar() }.joinToString("")
-            if (text.isNotEmpty()) return text.takeLast(17)
-        }
-        return ""
-    }
+    suspend fun vin(): String = vinOf(ask("0902", 6000))
 
     /**
      * Ask everything a truck can be asked without changing anything, once, verbatim:

@@ -154,12 +154,14 @@ class Elm:
         self.asked = 0
 
     def answer(self, cmd, v):
+        if cmd == "012F" and self.truck.old_bus:
+            return ["NO DATA"]
         if cmd.startswith("01") and len(cmd) == 4:
             data = computed(cmd[2:], v)
             if data is not None:
                 return [f"41{cmd[2:]}{data}"]
         if cmd == "0902" and self.truck.vin:
-            return vin_frames(self.truck.vin)
+            return vin_lines(self.truck.vin) if self.truck.old_bus else vin_frames(self.truck.vin)
         scene = "idle" if v["running"] else "engine_stopped"
         for s in (scene, "first_seconds"):
             if cmd in SNAPSHOT[s]:
@@ -207,9 +209,9 @@ class Elm:
         if cmd == "AT@1":
             return ["OBDII to RS232 Interpreter"]
         if cmd == "ATDP":
-            return ["AUTO, ISO 15765-4 (CAN 11/500)"]
+            return ["AUTO, SAE J1850 PWM" if self.truck.old_bus else "AUTO, ISO 15765-4 (CAN 11/500)"]
         if cmd == "ATDPN":
-            return ["A6"]
+            return ["A1" if self.truck.old_bus else "A6"]
         if cmd == "ATRV":
             # The Veepeak reads about 0.76 V under the ECU.
             return [f"{(v['volts'] if v['alive'] else 12.3) - 0.76:.1f}V"]
@@ -220,7 +222,7 @@ class Elm:
         if cmd.startswith("01") and len(cmd) % 2:
             cmd = cmd[:-1]  # the answer count
         if cmd.startswith("01") and len(cmd) > 4:
-            return self.many(cmd, v)
+            return ["NO DATA"] if self.truck.old_bus else self.many(cmd, v)
         return self.answer(cmd, v)
 
 
@@ -285,6 +287,12 @@ def vin_frames(vin):
     return ["014", "0:490201" + h[:6], "1:" + h[6:20], "2:" + h[20:34]]
 
 
+def vin_lines(vin):
+    """The same on a bus before CAN: five numbered lines of four characters."""
+    h = vin.encode("ascii").ljust(20, b"\0").hex().upper()
+    return [f"4902{i + 1:02X}" + h[i * 8:i * 8 + 8] for i in range(5)]
+
+
 async def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--port", type=int, default=35000)
@@ -295,11 +303,14 @@ async def main():
     parser.add_argument("--fuel", type=float, default=62.0, help="the fuel level at the start, %%")
     parser.add_argument("--volts", type=float, default=14.12, help="the voltage with the engine running")
     parser.add_argument("--vin", default="", help="another VIN to report (17 characters), to play a second vehicle")
+    parser.add_argument("--old-bus", action="store_true", help="a car before CAN: SAE J1850 PWM, no fuel level")
     args = parser.parse_args()
     if args.vin and len(args.vin) != 17:
         parser.error("a VIN has 17 characters")
     truck = Truck(args.loop, hot=args.hot, fuel=args.fuel, volts=args.volts)
-    truck.vin = args.vin.upper()
+    truck.vin, truck.old_bus = args.vin.upper(), args.old_bus
+    if args.old_bus and not args.vin:
+        truck.vin = "2MEFM75W04X000000"  # made up
     clients = set()
     server = await asyncio.start_server(lambda r, w: serve_client(truck, clients, r, w), "127.0.0.1", args.port)
     print(f"Fake truck on 127.0.0.1:{args.port} (the emulator's 10.0.2.2:{args.port}). "

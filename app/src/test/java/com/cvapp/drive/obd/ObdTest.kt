@@ -50,6 +50,19 @@ class ObdTest {
         assertEquals("1N6AD0ER6JN000000", started().vin())
     }
 
+    /** A car on J1850: every line carries its number and four characters. The VIN is made up. */
+    @Test
+    fun putsTogetherAVinSentInLines() {
+        val lines = listOf("490201324D4546", "4902024D373557", "49020330345830", "49020430303030", "49020530000000")
+        assertEquals("2MEFM75W04X000000", vinOf(lines))
+        assertEquals("lines out of order", "2MEFM75W04X000000", vinOf(lines.reversed()))
+        assertEquals("spaces", "2MEFM75W04X000000", vinOf(lines.map { it.chunked(2).joinToString(" ") }))
+        val padded = listOf("49020100000032", "4902024D45464D", "49020337355730", "49020434583030", "49020530303030")
+        assertEquals("zeros in front", "2MEFM75W04X000000", vinOf(padded))
+        assertEquals("a line lost on the way", "", vinOf(lines - lines[2]))
+        assertEquals("", vinOf(listOf("NO DATA")))
+    }
+
     @Test
     fun decodesTheIdle() = runTest {
         val truck = FakeTruck().apply { scene = "idle" }
